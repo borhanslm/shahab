@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -781,7 +782,16 @@ func (s *OpenVpnService) clientCertContent(settings *openvpnSettings) (ca, tlsCr
 		tcB, _ := os.ReadFile(strings.TrimSpace(settings.TlsCryptFile))
 		return string(caB), string(tcB)
 	}
-	return settings.CaCert, settings.TlsCrypt
+	return settings.CaCert, staticKey(settings.TlsCrypt)
+}
+
+// staticKey gives a tls-crypt key the form OpenVPN reads. The ready-made inbounds of
+// earlier versions stored the bare bytes as base64, which it refuses to start with.
+func staticKey(s string) string {
+	if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s)); err == nil && len(raw) == 256 {
+		return formatStaticKey(raw)
+	}
+	return s
 }
 
 // writeCertFiles writes CA, server cert/key, and tls-crypt key to disk.
@@ -820,7 +830,7 @@ func (s *OpenVpnService) writeCertFiles(inbound *model.Inbound) error {
 		}
 	}
 	if settings.TlsCrypt != "" {
-		if err := s.writeFileMode(dir+"/tc.key", settings.TlsCrypt, 0600); err != nil {
+		if err := s.writeFileMode(dir+"/tc.key", staticKey(settings.TlsCrypt), 0600); err != nil {
 			return err
 		}
 	}
@@ -1122,7 +1132,10 @@ func (s *OpenVpnService) generateTlsCryptKey() (string, error) {
 	if _, err := rand.Read(key); err != nil {
 		return "", err
 	}
+	return formatStaticKey(key), nil
+}
 
+func formatStaticKey(key []byte) string {
 	var b strings.Builder
 	b.WriteString("#\n# 2048 bit OpenVPN static key\n#\n")
 	b.WriteString("-----BEGIN OpenVPN Static key V1-----\n")
@@ -1134,8 +1147,7 @@ func (s *OpenVpnService) generateTlsCryptKey() (string, error) {
 		b.WriteString(fmt.Sprintf("%x\n", key[i:end]))
 	}
 	b.WriteString("-----END OpenVPN Static key V1-----\n")
-
-	return b.String(), nil
+	return b.String()
 }
 
 // KillClient disconnects a client by common-name via the management socket. Under

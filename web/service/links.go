@@ -234,9 +234,13 @@ func dropRunner(id int) {
 	delete(linkRun.runners, id)
 	linkRun.Unlock()
 	if r != nil {
-		r.Close()
+		retire(r)
 	}
 }
+
+// retire closes a connection once whoever may still be using it, a speed test of many
+// minutes for one, is done with it.
+func retire(r links.Runner) { time.AfterFunc(30*time.Minute, func() { r.Close() }) }
 
 // connect gives a working connection to a server and its current facts.
 func (s *LinkService) connect(ctx context.Context, id int) (links.Runner, *links.Facts, error) {
@@ -312,7 +316,7 @@ func (s *LinkService) dial(ctx context.Context, row *model.LinkServer) (links.Ru
 	}
 	linkRun.Lock()
 	if old := linkRun.runners[row.Id]; old != nil {
-		go old.Close()
+		retire(old)
 	}
 	linkRun.runners[row.Id] = r
 	linkRun.Unlock()
@@ -1181,6 +1185,17 @@ func init() {
 }
 
 // ---- port lists -----------------------------------------------------------
+
+// OpenPorts are the ports of this server that can be reached from outside, or "" when all
+// can or nothing is known.
+func OpenPorts() string {
+	var here model.LinkServer
+	db := database.GetDB()
+	if db == nil || db.Where("local = ? AND role = ?", true, "iran").Limit(1).Find(&here).RowsAffected == 0 {
+		return ""
+	}
+	return here.UserPorts
+}
 
 type portSet [][2]int
 

@@ -866,6 +866,20 @@ func (s *InboundService) presetInboundPort(inbound *model.Inbound) (int, error) 
 		return used
 	}
 
+	// Behind a router only some ports reach this server; one of those first.
+	if open, err := parsePortSet(OpenPorts()); err == nil {
+		for _, r := range open {
+			for port := r[0]; port <= r[1]; port++ {
+				if claimed[port] || inUse(port) {
+					continue
+				}
+				if inbound.Port = port; s.checkPortConflicts(inbound, 0) == nil {
+					return port, nil
+				}
+			}
+		}
+	}
+
 	candidates := presetPortCandidates()
 	var lastErr error
 	for attempt := 0; attempt < 5; attempt++ {
@@ -1571,12 +1585,10 @@ func (s *InboundService) presetOpenVPNCerts() (string, string, string, string, s
 	srvCertPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srvDER})
 	srvKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: srvKeyDER})
 
-	// TLS-Crypt key (256 bytes base64)
 	tlsCryptKey := make([]byte, 256)
 	crand.Read(tlsCryptKey)
-	tlsCryptB64 := base64.StdEncoding.EncodeToString(tlsCryptKey)
 
-	return string(caCertPEM), string(caKeyPEM), string(srvCertPEM), string(srvKeyPEM), tlsCryptB64
+	return string(caCertPEM), string(caKeyPEM), string(srvCertPEM), string(srvKeyPEM), formatStaticKey(tlsCryptKey)
 }
 
 // presetOpenConnectSettings builds the settings for OpenConnect (ocserv).

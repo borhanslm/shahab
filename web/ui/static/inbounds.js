@@ -1,6 +1,9 @@
 import { html, useState, useMemo, T, boot, can, get, post, postJSON, usePoll, bytes, GB, num, parse, random, Btn, Switch, Dot, Ltr, Proto, protoName, Empty, Note, Modal, Field, Input, Select, Check, Json, Tabs, Menu, Meter, confirm, ok, copy, download } from './kit.js';
 import { UserRow, UserForm, LinksModal, left } from './users.js';
 
+/** A port that the router in front of this server does not let in. */
+const shut = (port) => { const open = (boot.openPorts || '').split(/[\s,،]+/).filter(Boolean); return open.length > 0 && !open.some((r) => { const [a, b = a] = r.split('-').map(Number); return port >= a && port <= b; }); };
+
 /** What a config travels in, as the short tags of the table. */
 export function carries(r) {
   const s = parse(r.streamSettings, {}) || {}, out = [];
@@ -129,7 +132,7 @@ export function Inbounds() {
       ${shown.length > 0 && html`<div class="scroll"><table class="t"><thead><tr><th></th><th>${T('اسم', 'Name')}</th><th>${T('پروتکل', 'Protocol')}</th><th>${T('پورت', 'Port')}</th><th>${T('کاربر', 'Users')}</th><th>${T('آنلاین', 'Online')}</th><th>${T('ترافیک', 'Traffic')}</th><th></th></tr></thead><tbody>
         ${shown.map((r) => { const c = r.clientStats || [], n = c.filter((x) => on.has(x.email)).length, isOpen = open === r.id; return html`
           <tr key=${r.id} class=${r.enable ? '' : 'off'}><td class="keep"><${Switch} on=${r.enable} disabled=${!may} set=${(v) => flip(r, v).catch(() => again())} label=${T('روشن یا خاموش: ', 'On or off: ') + (r.remark || r.port)} /></td><td class="nm">${r.remark || protoName(r.protocol)}</td>
-            <td><${Proto} p=${r.protocol} />${carries(r).map((x) => html`<span class="tag">${x}</span>`)}</td><td class="ltr">${r.port}</td><td>${c.length}</td><td><${Dot} on=${n} />${n}</td><td class="ltr">${bytes(r.up + r.down)}${r.total ? ' / ' + bytes(r.total) : ''}</td>
+            <td><${Proto} p=${r.protocol} />${carries(r).map((x) => html`<span class="tag">${x}</span>`)}</td><td class="ltr">${r.port}${shut(r.port) && html` <span class="tag" style="background:var(--bad);color:#fff" title=${T('این پورت در فهرست پورت‌های باز سرور نیست؛ روی روتر بازش کن و به فهرست اضافه‌اش کن.', 'Not among the open ports of this server: open it on the router and add it to the list.')}>${T('بسته', 'closed')}</span>`}</td><td>${c.length}</td><td><${Dot} on=${n} />${n}</td><td class="ltr">${bytes(r.up + r.down)}${r.total ? ' / ' + bytes(r.total) : ''}</td>
             <td class="keep acts-cell"><div class="acts">${may && html`<${Btn} icon="edit" label=${T('ویرایش', 'Edit')} on=${async () => setDialog(['edit', await get('panel/api/inbounds/get/' + r.id)])} />`}
               <${Menu} items=${[may && [T('صفرکردن ترافیک', 'Reset traffic'), async () => { await saveInbound({ ...r, up: 0, down: 0 }); ok(); again(); }], can('deleteClient') && [T('حذف کاربرهای تمام‌شده', 'Delete users who ran out'), async () => { if (await confirm(T('کاربرهایی که حجم یا زمانشان تمام شده پاک شوند؟', 'Delete the users who ran out?'), T('پاک کن', 'Delete'))) { await post('panel/api/inbounds/delDepletedClients/' + r.id); ok(); again(); } }], [T('کپی JSON', 'Copy JSON'), async () => copy(JSON.stringify(await get('panel/api/inbounds/get/' + r.id), null, 2))], can('deleteInbound') && [T('پاک‌کردن', 'Delete'), () => remove(r), true]]} />
               <${Btn} icon=${isOpen ? 'up' : 'down'} label=${T('کاربرهایش', 'Its users')} aria-expanded=${isOpen} on=${() => setOpen(isOpen ? 0 : r.id)} /></div></td></tr>

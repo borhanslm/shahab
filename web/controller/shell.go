@@ -33,6 +33,7 @@ func shell(c *gin.Context, app string) {
 		if session.IsLogin(c) {
 			boot["message"], boot["hidden"] = st.DashboardMessage, st.HiddenMenus
 			boot["subPort"], boot["subPath"] = st.SubPort, st.SubPath
+			boot["openPorts"] = service.OpenPorts()
 		}
 	}
 	boot["brand"] = brand

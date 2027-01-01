@@ -787,18 +787,30 @@ func (s *XrayService) GetXrayTraffic() ([]*xray.Traffic, []*xray.ClientTraffic, 
 	return traffic, clientTraffic, nil
 }
 
-// RestartXray restarts the Xray process, optionally forcing a restart even if config unchanged.
-func (s *XrayService) RestartXray(isForce bool) error {
-	lock.Lock()
-	defer lock.Unlock()
-	logger.Debug("restart Xray, force:", isForce)
-	isManuallyStopped.Store(false)
-
-	xrayConfig, err := s.GetXrayConfig()
+// settledConfig is the configuration to run, with its files in place and the core's word
+// that it takes it. Both of those can take a while, and a config made meanwhile was given
+// to the core that is about to be replaced: so it is built again until nothing changed.
+func (s *XrayService) settledConfig() (*xray.Config, error) {
+	config, err := s.GetXrayConfig()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	for try := 0; ; try++ {
+		if err := readyConfig(config); err != nil {
+			return nil, err
+		}
+		now, err := s.GetXrayConfig()
+		if err != nil {
+			return nil, err
+		}
+		if try >= 4 || config.Equals(now) {
+			return config, nil
+		}
+		config = now
+	}
+}
 
+func readyConfig(xrayConfig *xray.Config) error {
 	// Top up the geo data files the config names before handing it over. Saving a
 	// routing rule already fetches them (SaveXraySetting), but a config can arrive
 	// by other roads that never passed through that check: a restored backup, an
@@ -840,6 +852,20 @@ func (s *XrayService) RestartXray(isForce bool) error {
 	if err := xray.ValidateConfig(xrayConfig); err != nil {
 		logger.Error("refusing to restart Xray on a configuration the core rejected (the running core is left running): ", err)
 		return common.NewError("the core rejected the new configuration, so the running service was left untouched:", err)
+	}
+	return nil
+}
+
+// RestartXray restarts the Xray process, optionally forcing a restart even if config unchanged.
+func (s *XrayService) RestartXray(isForce bool) error {
+	lock.Lock()
+	defer lock.Unlock()
+	logger.Debug("restart Xray, force:", isForce)
+	isManuallyStopped.Store(false)
+
+	xrayConfig, err := s.settledConfig()
+	if err != nil {
+		return err
 	}
 
 	var previousConfig *xray.Config

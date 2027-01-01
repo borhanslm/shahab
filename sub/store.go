@@ -238,7 +238,7 @@ func (a *SUBController) customerPage(c *gin.Context, subId, host, subURL, jsonUR
 	for _, f := range a.subService.ConfigFiles(subId, host) {
 		files = append(files, service.SharedFile{Label: f.Label, Name: f.Filename, Data: string(f.Content)})
 	}
-	me["more"], me["happ"], me["files"] = more, happ, files
+	me["more"], me["happ"], me["files"], me["logins"] = more, happ, files, a.subService.logins(subId, host)
 	if a.subTitle != "" {
 		me["title"] = a.subTitle
 	}

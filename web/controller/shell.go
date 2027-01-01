@@ -75,5 +75,11 @@ func (a *InboundController) clientLinks(c *gin.Context) {
 			out["files"] = files
 		}
 	}
+	out["logins"] = []any{}
+	if service.ShareLogins != nil {
+		if l := service.ShareLogins(row.SubID, host); l != nil {
+			out["logins"] = l
+		}
+	}
 	jsonObj(c, out, nil)
 }

@@ -264,7 +264,7 @@ func (s *Spec) carrier(kind string, entry, exit *Plan) {
 		case "sit":
 			what, up = "type sit mode ipip", "modprobe sit 2>/dev/null\n"
 		case "greudp":
-			what = fmt.Sprintf("type gre key %d encap fou encap-sport %d encap-dport %d", 7_300_000+s.ID, port, port)
+			what = fmt.Sprintf("type gre key %d encap fou encap-sport %d encap-dport %d", 7_400_000+s.ID, port, port) // a key of its own: the kernel tells the two apart by nothing else
 			up += fmt.Sprintf("modprobe fou 2>/dev/null; ip fou add port %d ipproto 47\n", port)
 			down = fmt.Sprintf("ip fou del port %d 2>/dev/null\n", port)
 			p.Open = append(p.Open, fmt.Sprintf("%d/udp", port))

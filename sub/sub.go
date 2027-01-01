@@ -302,4 +302,7 @@ func init() {
 		}
 		return links, files
 	}
+	service.ShareLogins = func(subId, host string) []service.SharedLogin {
+		return NewSubService(false, "").logins(subId, host)
+	}
 }

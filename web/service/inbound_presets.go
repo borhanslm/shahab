@@ -1110,7 +1110,7 @@ var presetRealityTargets = []struct {
 // read back.
 func (s *InboundService) presetRealityStream() string {
 	priv, pub := s.presetX25519Pair()
-	target := presetRealityTargets[mrand.Intn(len(presetRealityTargets))]
+	target := pickCover()
 	return presetJSON(map[string]any{
 		"network":  "tcp",
 		"security": "reality",

@@ -2,12 +2,15 @@ package sub
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"maps"
 	"net"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -980,7 +983,8 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	clients, _ := s.inboundService.GetClients(inbound)
 	clientIndex := findClientIndex(clients, email)
-	password := clients[clientIndex].Password
+	// Escaped: a generated one may hold a "/", which ends the address for whoever reads it.
+	password := url.PathEscape(clients[clientIndex].Password)
 	// A snapshot that does not carry the network (a node inbound captured from
 	// an older panel, a hand-written settings blob) used to panic here on the
 	// type assertion, taking the whole request with it.
@@ -1121,6 +1125,9 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 		if insecure, ok := searchKey(tlsSettings, "allowInsecure"); ok {
 			if insecure.(bool) {
 				params["insecure"] = "1"
+				if pin := certPin(tlsSetting); pin != "" {
+					params["pcs"], params["pinSHA256"] = pin, pin
+				}
 			}
 		}
 	}
@@ -1350,21 +1357,9 @@ func (s *SubService) genNaiveLink(inbound *model.Inbound, email string) string {
 // applyFixedTLSParams fills in `sni` for the protocols whose TLS is not optional (tuic,
 // naive). It deliberately does not emit `security=tls`: there is no other mode for these.
 //
-// There is deliberately no skip-verification parameter either (tuic's `allow_insecure`,
-// naive's `insecure`), and its absence is not an oversight. The panel can no longer
-// express it: TlsStreamSettings.Settings in web/assets/js/model/inbound.js carries only
-// `fingerprint` and `echConfigList`, and its fromJson rebuilds the object from exactly
-// those two, so `allowInsecure` is dropped from any inbound the panel loads and saves.
-// The core dropped it too: infra/conf/transport_internet.go hard-errors on it past
-// 2026-06-01 and points at pinnedPeerCertSha256 (it never reaches the core from an
-// inbound anyway, since web/service/xray.go deletes tlsSettings.settings). Digging it
-// out of a legacy DB row here would emit a parameter the browser's generator cannot
-// produce, breaking the byte-for-byte agreement between the two generators for exactly
-// the operators least equipped to explain the difference.
-//
-// The consequence worth knowing: a self-signed cert cannot be made to work from the
-// panel side. The subscriber must trust or pin it, or the inbound needs a real
-// certificate from the bundled acme.sh.
+// A certificate the panel made itself (settings.allowInsecure, which never reaches the
+// core) is named by its fingerprint, and the programs that know no fingerprint are told
+// not to check. Without either, no customer could connect.
 func applyFixedTLSParams(stream map[string]any, params map[string]string) {
 	tlsSetting, _ := stream["tlsSettings"].(map[string]any)
 	if tlsSetting == nil {
@@ -1375,6 +1370,42 @@ func applyFixedTLSParams(stream map[string]any, params map[string]string) {
 			params["sni"] = sni
 		}
 	}
+	own, _ := tlsSetting["settings"].(map[string]any)
+	if insecure, _ := own["allowInsecure"].(bool); insecure {
+		params["insecure"], params["allow_insecure"] = "1", "1"
+		if pin := certPin(tlsSetting); pin != "" {
+			params["pcs"] = pin
+		}
+	}
+}
+
+// certPin is the fingerprint of an inbound's certificate. Programs built on the core of
+// June 2026 and later refuse to skip the check, and take this in its place.
+func certPin(tlsSetting map[string]any) string {
+	certs, _ := tlsSetting["certificates"].([]any)
+	if len(certs) == 0 {
+		return ""
+	}
+	c, _ := certs[0].(map[string]any)
+	var raw []byte
+	switch lines := c["certificate"].(type) {
+	case []any:
+		for _, l := range lines {
+			text, _ := l.(string)
+			raw = append(append(raw, text...), '\n')
+		}
+	case string:
+		raw = []byte(lines)
+	}
+	if file, _ := c["certificateFile"].(string); len(raw) == 0 && file != "" {
+		raw, _ = os.ReadFile(file)
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return ""
+	}
+	sum := sha256.Sum256(block.Bytes)
+	return hex.EncodeToString(sum[:])
 }
 
 // buildEndpointLinks emits one link per External Proxy entry, or a single link for the

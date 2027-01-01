@@ -120,6 +120,15 @@ func Apply(ctx context.Context, r Runner, id int, p *Plan) error {
 	}
 	script.WriteString("systemctl daemon-reload\n")
 	carrierChanged := false
+	isCarrier := func(part string) bool {
+		return slices.ContainsFunc(carriers, func(c carrierKind) bool { return c.name == part })
+	}
+	several := 0
+	for _, unit := range p.Units {
+		if isCarrier(strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")) {
+			several++
+		}
+	}
 	for _, unit := range p.Units {
 		part := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
 		unitChanged := changed[unitDir+"/"+unit]
@@ -130,18 +139,24 @@ func Apply(ctx context.Context, r Runner, id int, p *Plan) error {
 			}
 		}
 		q := quote(unit)
+		// One of several carriers that this kernel or network does not have only costs
+		// the paths inside it.
+		failed := "fail=1"
+		if several > 1 && isCarrier(strings.TrimSuffix(part, "hold")) {
+			failed = "true"
+		}
 		switch {
 		case unitChanged || carrierChanged:
-			fmt.Fprintf(&script, "systemctl enable -q %[1]s; systemctl restart %[1]s || fail=1\n", q)
+			fmt.Fprintf(&script, "systemctl enable -q %[1]s; systemctl restart %[1]s || %[2]s\n", q, failed)
 		case confChanged && part == "engine":
 			fmt.Fprintf(&script, `if systemctl is-active -q %[1]s && %[2]s/shahab ctl %[3]s '{"cmd":"reload"}' 2>/dev/null | grep -q '"ok"'; then :; else systemctl restart %[1]s || fail=1; fi
 `, q, programDir, SocketPath(id))
 		case confChanged:
-			fmt.Fprintf(&script, "systemctl restart %s || fail=1\n", q)
+			fmt.Fprintf(&script, "systemctl restart %s || %s\n", q, failed)
 		default:
-			fmt.Fprintf(&script, "systemctl enable -q %[1]s; systemctl start %[1]s || fail=1\n", q)
+			fmt.Fprintf(&script, "systemctl enable -q %[1]s; systemctl start %[1]s || %[2]s\n", q, failed)
 		}
-		if slices.ContainsFunc(carriers, func(c carrierKind) bool { return c.name == part }) {
+		if isCarrier(part) {
 			carrierChanged = carrierChanged || unitChanged || confChanged
 		}
 	}

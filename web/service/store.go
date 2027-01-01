@@ -409,22 +409,23 @@ func (s *StoreService) Paid(code, ref string, picture []byte) (*model.StoreOrder
 
 // StoreOrderView is an order as its customer sees it.
 type StoreOrderView struct {
-	Code     string       `json:"code"`
-	PlanId   int          `json:"planId"`
-	Plan     string       `json:"plan"`
-	TotalGb  int64        `json:"totalGb"`
-	Days     int          `json:"days"`
-	Price    int64        `json:"price"`
-	Status   string       `json:"status"`
-	Reason   string       `json:"reason"`
-	Renew    bool         `json:"renew"`
-	Created  int64        `json:"created"`
-	Account  *accountNow  `json:"account,omitempty"`
-	Email    string       `json:"email,omitempty"`
-	Sub      string       `json:"sub,omitempty"`
-	Links    []string     `json:"links,omitempty"`
-	Files    []SharedFile `json:"files,omitempty"`
-	HasProof bool         `json:"hasProof"`
+	Code     string        `json:"code"`
+	PlanId   int           `json:"planId"`
+	Plan     string        `json:"plan"`
+	TotalGb  int64         `json:"totalGb"`
+	Days     int           `json:"days"`
+	Price    int64         `json:"price"`
+	Status   string        `json:"status"`
+	Reason   string        `json:"reason"`
+	Renew    bool          `json:"renew"`
+	Created  int64         `json:"created"`
+	Account  *accountNow   `json:"account,omitempty"`
+	Email    string        `json:"email,omitempty"`
+	Sub      string        `json:"sub,omitempty"`
+	Links    []string      `json:"links,omitempty"`
+	Files    []SharedFile  `json:"files,omitempty"`
+	Logins   []SharedLogin `json:"logins,omitempty"`
+	HasProof bool          `json:"hasProof"`
 }
 
 // Show gives a customer their order, and the account once there is one. host is where
@@ -442,6 +443,9 @@ func (s *StoreService) Show(o *model.StoreOrder, host string) *StoreOrderView {
 	v.Email, v.Sub = o.Email, (&SettingService{}).SubURL(host, acc.SubID)
 	if ShareLinks != nil {
 		v.Links, v.Files = ShareLinks(acc.SubID, extractHostname(host))
+	}
+	if ShareLogins != nil {
+		v.Logins = ShareLogins(acc.SubID, extractHostname(host))
 	}
 	return v
 }

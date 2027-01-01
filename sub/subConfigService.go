@@ -122,6 +122,9 @@ func (s *SubService) ConfigLinks(subId, host, scheme, hostWithPort, subPath stri
 }
 
 func (s *SubService) inboundConfigFiles(inbound *model.Inbound, email, host string) []SubConfigFile {
+	if shared := linkShareHost(inbound); shared != "" {
+		host = shared
+	}
 	switch inbound.Protocol {
 	case model.OPENVPN:
 		var out []SubConfigFile

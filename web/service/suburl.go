@@ -31,6 +31,21 @@ type SharedFile struct {
 // sets it, since it is built on top of this one.
 var ShareLinks func(subId, host string) ([]string, []SharedFile)
 
+// SharedLogin is a config with no link and no file that says it all: the customer types
+// these in, or is asked for them.
+type SharedLogin struct {
+	Protocol string `json:"protocol"`
+	Label    string `json:"label"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"` // 0 when the program asks for none
+	User     string `json:"user"`
+	Password string `json:"password"`
+	Secret   string `json:"secret,omitempty"` // the key shared by everybody, IPsec's
+}
+
+// ShareLogins gives those behind a subscription; see ShareLinks.
+var ShareLogins func(subId, host string) []SharedLogin
+
 var publicIPv4 struct {
 	sync.Mutex
 	ip      string

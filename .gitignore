@@ -51,7 +51,6 @@ docker-compose.override.yml
 # Ignore .env (Environment Variables) file
 .env
 # Local build artifact + agent config (never commit)
-/shahab
 /shahab.bak.*
 /build/out/
 .claude/

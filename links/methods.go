@@ -67,7 +67,13 @@ func carrierIndex(name string) int {
 }
 
 // BasePorts is how many ports from the base on a link keeps for itself.
-const BasePorts = 9
+const BasePorts = 10
+
+// EgressPort is where the way out is reached, on both servers.
+func EgressPort(base int) int { return base + 9 }
+
+// EgressPassword is made from the link's secret, which is not given to the core itself.
+func EgressPassword(token string) string { return sumHex([]byte("way out " + token))[:32] }
 
 // MethodByID finds a method.
 func MethodByID(id string) (Method, bool) {
@@ -95,6 +101,9 @@ type Spec struct {
 	Ports       []shahab.Port
 	Balance     bool
 	SNI         string
+	// Egress puts a way out to the internet on the foreign server and carries it, for a
+	// panel whose users end at the Iran server.
+	Egress bool
 	// Weights are the measured speeds, by method, for balancing.
 	Weights map[string]int
 }
@@ -155,12 +164,29 @@ func Render(s *Spec, ids []string) (entry, exit *Plan, err error) {
 		methods = append(methods, m)
 	}
 	entry, exit = newPlan(), newPlan()
+	if s.Egress {
+		// A copy, since the list may be the caller's.
+		with := *s
+		addr := fmt.Sprintf("127.0.0.1:%d", EgressPort(s.Base))
+		with.Ports = append(slices.Clone(s.Ports), shahab.Port{Port: EgressPort(s.Base), Target: addr, TCP: true, UDP: true})
+		s = &with
+		listen := addr
+		if methods[0].Engine == "gre" {
+			listen = fmt.Sprintf("0.0.0.0:%d", EgressPort(s.Base)) // see egress
+		}
+		if err := s.egress(exit, listen); err != nil {
+			return nil, nil, err
+		}
+	}
 	for _, c := range carriers {
 		if slices.ContainsFunc(methods, func(m Method) bool { return m.Carrier == c.name }) {
 			s.carrier(c.name, entry, exit)
 		}
 	}
 	for _, p := range s.Ports {
+		if p.Port == EgressPort(s.Base) {
+			continue // for this server itself, not for anybody outside
+		}
 		if p.TCP {
 			entry.Open = append(entry.Open, fmt.Sprintf("%d/tcp", p.Port))
 		}
@@ -332,6 +358,20 @@ func (s *Spec) shahab(methods []Method, entry, exit *Plan) error {
 		e.p.unit(s.name("engine"), service(fmt.Sprintf("Shahab link %d", s.ID), after,
 			fmt.Sprintf("%s/shahab run %s %s", programDir, path, SocketPath(s.ID))))
 	}
+	return nil
+}
+
+// egress is the way out itself. In the kernel's own forwarding the packets arrive from
+// the carrier, so there it listens on all addresses; the password is what guards it.
+func (s *Spec) egress(exit *Plan, addr string) error {
+	raw, err := json.Marshal(shahab.EgressConfig{Listen: addr, Password: EgressPassword(s.Token)})
+	if err != nil {
+		return err
+	}
+	path := confDir + "/" + s.name("out") + ".json"
+	exit.Files[path] = File{raw, 0o600}
+	exit.Needs = append(exit.Needs, "shahab")
+	exit.unit(s.name("out"), service(fmt.Sprintf("Shahab link %d way out", s.ID), "", fmt.Sprintf("%s/shahab exit %s", programDir, path)))
 	return nil
 }
 

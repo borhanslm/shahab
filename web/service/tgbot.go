@@ -308,6 +308,12 @@ func (t *Tgbot) createRobustFastHTTPClient(proxyUrl string) *fasthttp.Client {
 	// Set proxy if provided
 	if proxyUrl != "" {
 		client.Dial = fasthttpproxy.FasthttpSocksDialer(proxyUrl)
+	} else {
+		client.Dial = func(addr string) (net.Conn, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			return DialAbroad(ctx, addr)
+		}
 	}
 
 	return client

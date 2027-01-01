@@ -32,7 +32,9 @@ type LinkServer struct {
 // TableName pins the table name.
 func (LinkServer) TableName() string { return "link_servers" }
 
-// Link is a tunnel: users reach the Iran server, the services are on the foreign one.
+// Link is a tunnel between an Iran server and a foreign one. With the panel abroad,
+// users reach the Iran server and the services are on the foreign one. With the panel in
+// Iran, the services are there and what users open leaves from the foreign server.
 type Link struct {
 	Id      int    `json:"id" gorm:"primaryKey;autoIncrement"`
 	Name    string `json:"name" gorm:"not null;default:''"`
@@ -46,8 +48,12 @@ type Link struct {
 	Encrypted bool `json:"encrypted"`
 	// Balance spreads users over all the working methods of the running engine.
 	Balance bool `json:"balance"`
-	// AllInbounds forwards every inbound of this panel, now and later.
+	// AllInbounds is for everybody on this panel, now and later: their configs are
+	// forwarded to it, or with the panel in Iran, what they open goes out through it.
 	AllInbounds bool `json:"allInbounds"`
+	// IranDirect lets sites inside Iran be reached from the Iran server itself. Only
+	// with the panel in Iran.
+	IranDirect bool `json:"iranDirect"`
 	// Methods is the order of preference, a JSON list.
 	Methods string `json:"methods" gorm:"default:'[]'"`
 	// Running is the part of Methods that is installed now, a JSON list.

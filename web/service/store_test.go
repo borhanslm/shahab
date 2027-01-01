@@ -48,22 +48,23 @@ func TestStoreFromOrderToRenewal(t *testing.T) {
 	}
 
 	ask := StoreRequest{Plan: plan.Id, Name: "Ali", Contact: "0912"}
-	if _, err := shop.Place(ask, ""); err == nil {
+	if _, err := shop.Place(ask, nil, ""); err == nil {
 		t.Error("a closed shop took an order")
 	}
 	cfg := defaultStore()
+	cfg.Login = "none"
 	if err := shop.Save(cfg, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []int{hidden.Id, off.Id, 999} {
-		if _, err := shop.Place(StoreRequest{Plan: id, Contact: "x"}, ""); err == nil {
+		if _, err := shop.Place(StoreRequest{Plan: id, Contact: "x"}, nil, ""); err == nil {
 			t.Errorf("plan %d is not for sale here but was ordered", id)
 		}
 	}
-	if _, err := shop.Place(StoreRequest{Plan: plan.Id}, ""); err == nil {
+	if _, err := shop.Place(StoreRequest{Plan: plan.Id}, nil, ""); err == nil {
 		t.Error("an order nobody can be reached about was taken")
 	}
-	o, err := shop.Place(ask, "")
+	o, err := shop.Place(ask, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestStoreFromOrderToRenewal(t *testing.T) {
 
 	// The customer runs out and renews: the same account goes on.
 	database.GetDB().Model(&xray.ClientTraffic{}).Where("email = ?", o.Email).Updates(map[string]any{"down": 31 << 30, "enable": false})
-	r, err := shop.Place(StoreRequest{Plan: plan.Id, Renew: o.Code}, "")
+	r, err := shop.Place(StoreRequest{Plan: plan.Id, Renew: o.Code}, nil, "")
 	if err != nil || r.Contact != "0912" {
 		t.Fatalf("renewal: %+v %v", r, err)
 	}
@@ -151,6 +152,7 @@ func TestStoreLimits(t *testing.T) {
 	newInboundDB(t)
 	shop := &StoreService{}
 	cfg := defaultStore()
+	cfg.Login = "none"
 	_ = shop.Save(cfg, true)
 	plan, err := (&ShopPlanService{}).Save(&model.ShopPlan{Name: "p", Days: 1, PriceToman: 5, Enable: true})
 	if err != nil {
@@ -159,7 +161,7 @@ func TestStoreLimits(t *testing.T) {
 	storeRate.since = storeRate.since.Add(-1e12)
 	taken := 0
 	for i := 0; i < 30; i++ {
-		if _, err := shop.Place(StoreRequest{Plan: plan.Id, Contact: "x"}, "198.51.100.7"); err == nil {
+		if _, err := shop.Place(StoreRequest{Plan: plan.Id, Contact: "x"}, nil, "198.51.100.7"); err == nil {
 			taken++
 		}
 	}

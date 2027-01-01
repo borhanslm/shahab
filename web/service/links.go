@@ -284,9 +284,23 @@ func (s *LinkService) dial(ctx context.Context, row *model.LinkServer) (links.Ru
 			conf.Key = key
 		}
 	}
-	r, seen, err := links.Dial(ctx, conf)
-	if err != nil {
-		return nil, nil, err
+	abroad := row.Role == "foreign" && !row.Local && panelInIran()
+	if abroad {
+		r = links.ViaSideDoor(ctx, conf, row.Id)
+	}
+	seen := row.HostKey
+	if r == nil {
+		var err error
+		if r, seen, err = links.Dial(ctx, conf); err != nil {
+			return nil, nil, err
+		}
+		if abroad && !links.Carries(ctx, r) {
+			r.Close()
+			conf.HostKey = seen
+			if r, err = links.OpenSideDoor(ctx, conf, row.Id); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	f, err := links.Inspect(ctx, r)
 	if err != nil {
@@ -303,6 +317,13 @@ func (s *LinkService) dial(ctx context.Context, row *model.LinkServer) (links.Ru
 	linkRun.runners[row.Id] = r
 	linkRun.Unlock()
 	return r, f, nil
+}
+
+// panelInIran says whether this panel sits on an Iran server.
+func panelInIran() bool {
+	var n int64
+	database.GetDB().Model(&model.LinkServer{}).Where("local = ? AND role = ?", true, "iran").Count(&n)
+	return n > 0
 }
 
 // ---- links ----------------------------------------------------------------
@@ -373,8 +394,8 @@ func (s *LinkService) SaveLink(in *model.Link) (*model.Link, error) {
 	if entry.Role != "iran" || exit.Role != "foreign" {
 		return nil, errors.New("users enter at an Iran server and leave at a foreign one")
 	}
-	if in.AllInbounds && !exit.Local {
-		return nil, errors.New("the configs of this panel can only be forwarded when this panel is on the foreign server; add the ports by hand")
+	if in.AllInbounds && !exit.Local && !entry.Local {
+		return nil, errors.New("this panel is on neither of the two servers, so its configs cannot use the tunnel; add the ports by hand")
 	}
 	if in.Base == 0 {
 		in.Base = 55500
@@ -555,7 +576,7 @@ func (s *LinkService) spec(e *linkEnds) *links.Spec {
 			weights[id] = max(1, int(r.Score))
 		}
 	}
-	return &links.Spec{ID: e.link.Id, Token: secure.Decrypt(e.link.Token), Base: e.link.Base, Balance: e.link.Balance, SNI: e.link.SNI,
+	return &links.Spec{Egress: e.entry.Local && e.link.AllInbounds, ID: e.link.Id, Token: secure.Decrypt(e.link.Token), Base: e.link.Base, Balance: e.link.Balance, SNI: e.link.SNI,
 		Entry: links.Side{Public: publicOf(e.entry, e.inF), Local: e.inF.Address}, Exit: links.Side{Public: publicOf(e.exit, e.outF), Local: e.outF.Address},
 		Weights: weights}
 }
@@ -603,6 +624,7 @@ func allowedMethods(l *model.Link) []string {
 // does not: both need the same ports.
 func (s *LinkService) testMethods(ctx context.Context, e *linkEnds, step func(string, int, int)) error {
 	spec := links.BenchSpec(*s.spec(e))
+	spec.Egress = false // only the test's own port
 	found := results(e.link)
 	var own, others []string
 	for _, id := range allowedMethods(e.link) {
@@ -754,7 +776,7 @@ func (s *LinkService) deploy(ctx context.Context, e *linkEnds, group []string) e
 	}
 	spec := s.spec(e)
 	ports, skipped := s.portsOf(e)
-	if len(ports) == 0 {
+	if len(ports) == 0 && !spec.Egress {
 		return errors.New("there is nothing to forward yet: make a config or add a port first")
 	}
 	spec.Ports = ports
@@ -779,7 +801,9 @@ func (s *LinkService) deploy(ctx context.Context, e *linkEnds, group []string) e
 		linkRun.states[e.link.Id] = &LinkState{Method: ids[0], Carried: portNumbers(ports), Skipped: skipped, At: time.Now().UnixMilli()}
 		linkRun.Unlock()
 		forgetLinkHosts()
-		return database.GetDB().Model(&model.Link{}).Where("id = ?", e.link.Id).Updates(map[string]any{"running": e.link.Running, "enable": true}).Error
+		err = database.GetDB().Model(&model.Link{}).Where("id = ?", e.link.Id).Updates(map[string]any{"running": e.link.Running, "enable": true}).Error
+		wayOutChanged()
+		return err
 	}
 	return last
 }
@@ -798,7 +822,7 @@ func portNumbers(ports []shahab.Port) []int {
 func (s *LinkService) portsOf(e *linkEnds) ([]shahab.Port, []SkippedPort) {
 	ports := list[shahab.Port](e.link.Ports)
 	skipped := []SkippedPort{}
-	if !e.link.AllInbounds {
+	if !e.link.AllInbounds || e.entry.Local {
 		return ports, skipped
 	}
 	have := map[int]bool{}
@@ -888,6 +912,7 @@ func (s *LinkService) takeDown(ctx context.Context, id int, force bool) error {
 			return dberr
 		}
 		forgetLinkHosts()
+		wayOutChanged()
 	}
 	return err
 }
@@ -956,6 +981,7 @@ func (s *LinkService) watchOne(ctx context.Context, id int) {
 		linkRun.Lock()
 		linkRun.states[id] = next
 		linkRun.Unlock()
+		wayOutChanged()
 	}()
 	e, err := s.ends(ctx, id)
 	if err != nil {
@@ -971,7 +997,7 @@ func (s *LinkService) watchOne(ctx context.Context, id int) {
 	next.Method = running[0]
 	ports, skipped := s.portsOf(e)
 	next.Carried, next.Skipped = portNumbers(ports), skipped
-	if len(ports) > 0 && !slices.Equal(next.Carried, prev.Carried) {
+	if len(ports) > 0 && !slices.Equal(next.Carried, prev.Carried) || prev.Method == "" && e.entry.Local {
 		if err := s.deploy(ctx, e, running); err != nil {
 			next.Error = err.Error()
 		}
@@ -991,6 +1017,8 @@ func (s *LinkService) watchOne(ctx context.Context, id int) {
 		}
 	} else if len(next.Carried) > 0 {
 		next.Up = s.otherEngineUp(ctx, e, m, next.Carried[0])
+	} else if e.entry.Local && e.link.AllInbounds {
+		next.Up = s.otherEngineUp(ctx, e, m, links.EgressPort(e.link.Base))
 	}
 	if next.Up {
 		next.fails, next.Error = 0, ""
@@ -1098,6 +1126,21 @@ func loadLinkHosts() map[int]string {
 		for _, p := range ports {
 			if len(open) == 0 || open.has(p) {
 				add(p)
+			}
+		}
+	}
+	// The panel's own server, when its address was written down: customers reach whatever
+	// no tunnel carries there.
+	var here model.LinkServer
+	if db.Where("local = ? AND public <> ''", true).Limit(1).Find(&here).RowsAffected == 1 {
+		var ports []int
+		db.Model(&model.Inbound{}).Pluck("port", &ports)
+		if sub, err := (&SettingService{}).GetSubPort(); err == nil {
+			ports = append(ports, sub)
+		}
+		for _, p := range ports {
+			if out[p] == "" {
+				out[p] = here.Public
 			}
 		}
 	}

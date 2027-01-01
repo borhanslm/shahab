@@ -6,10 +6,11 @@ const mine = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; }
 const keep = (code) => { try { localStorage.setItem(KEY, JSON.stringify([code, ...mine().filter((x) => x !== code)].slice(0, 20))); } catch (e) { /* private window */ } };
 const pretty = (code) => code.replace(/(.{4})(?=.)/g, '$1-');
 
+const talk = (path, doc) => ask(path, new Blob([JSON.stringify(doc)], { type: 'application/json' }));
 async function ask(path, body) {
   let msg;
   try { msg = await (await fetch(boot.base + 'shop/' + path, body ? { method: 'POST', body } : {})).json(); } catch (e) { throw new Error(T('اتصال برقرار نشد. دوباره امتحان کن.', 'No connection. Try again.')); }
-  if (!msg.success) throw new Error(msg.msg);
+  if (!msg.success) { if (msg.signIn) boot.who = null; throw Object.assign(new Error(msg.msg), { signIn: msg.signIn }); }
   return msg.obj;
 }
 
@@ -34,7 +35,8 @@ function Busy({ on, cls = '', children, disabled, type = 'button' }) {
   const [busy, set] = useState(false), live = useRef(true); useEffect(() => () => { live.current = false; }, []);
   return html`<button type=${type} class=${'go ' + cls} disabled=${busy || disabled} aria-busy=${busy} onClick=${async () => { if (!on) return; set(true); try { await on(); } finally { if (live.current) set(false); } }}>${busy ? T('صبر کن', 'One moment') : children}</button>`;
 }
-const Nav = ({ site }) => html`<div class="wrap nav"><${Link} to="">${site.logo ? html`<img src=${site.logo} alt="" />` : ''}<b>${site.name}</b><//>${boot.open && html`<${Link} to="track" cls="end">${T('پیگیری سفارش', 'Track an order')}<//>`}</div>`;
+const signUp = (site) => site.login === 'phone';
+const Nav = ({ site }) => html`<div class="wrap nav"><${Link} to="">${site.logo ? html`<img src=${site.logo} alt="" />` : ''}<b>${site.name}</b><//>${boot.open && (signUp(site) ? html`<${Link} to="me" cls="end">${boot.who ? T('پنل کاربری', 'My account') : T('ورود', 'Sign in')}<//>` : html`<${Link} to="track" cls="end">${T('پیگیری سفارش', 'Track an order')}<//>`)}</div>`;
 
 function Window({ title, close, children }) {
   const d = useRef(); useEffect(() => { d.current.showModal(); }, []);
@@ -42,15 +44,32 @@ function Window({ title, close, children }) {
 }
 
 const ASK = { phone: [T('شمارهٔ موبایل', 'Mobile number'), 'tel'], telegram: [T('آیدی تلگرام', 'Telegram username'), 'text'], any: [T('شمارهٔ موبایل یا آیدی تلگرام', 'Mobile number or Telegram username'), 'text'] };
+/** Signing up and in are the same thing: a number, and the code sent to it. */
+function SignIn({ done, name: askName }) {
+  const [phone, setPhone] = useState(''), [name, setName] = useState(''), [code, setCode] = useState(''), [sent, setSent] = useState(0), [now, tick] = useState(Date.now()), [error, setError] = useState(''), wait = Math.max(0, Math.ceil((sent + 60000 - now) / 1000));
+  useEffect(() => { if (!sent) return; const t = setInterval(() => tick(Date.now()), 1000); return () => clearInterval(t); }, [sent]);
+  const send = async () => { setError(''); if (boot.draft) return setError(T('این فقط پیش‌نمایش است.', 'This is only a preview.')); try { await talk('code', { phone }); setSent(Date.now()); tick(Date.now()); setCode(''); } catch (e) { setError(e.message); } };
+  const check = async (c) => { setError(''); try { boot.who = await talk('login', { phone, code: c, name }); done(); } catch (e) { setError(e.message); setCode(''); } };
+  const type = (v) => { v = v.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '').slice(0, 6); setCode(v); };
+  return html`<form onSubmit=${(e) => { e.preventDefault(); }}>${!sent ? html`<p class="sumline">${T('شماره‌ات را بنویس تا کد ورود برایت پیامک شود.', 'Write your number and we text you a code.')}</p><label class="f"><span>${T('شمارهٔ موبایل', 'Mobile number')}</span><input class="ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="0912..." value=${phone} onInput=${(e) => setPhone(e.target.value)} maxlength="20" /></label>${askName && html`<label class="f"><span>${T('اسم (اختیاری)', 'Name (optional)')}</span><input autocomplete="name" value=${name} onInput=${(e) => setName(e.target.value)} maxlength="60" /></label>`}`
+    : html`<p class="sumline">${T('کد به ', 'The code went to ')}<bdi dir="ltr">${phone}</bdi>${T(' پیامک شد. ', '. ')}<button type="button" class="plainlink" onClick=${() => { setSent(0); setError(''); }}>${T('شماره را عوض کن', 'Change the number')}</button></p><label class="f"><span>${T('کد پیامک', 'Code')}</span><input class="ltr code" inputmode="numeric" autocomplete="one-time-code" value=${code} onInput=${(e) => type(e.target.value)} ref=${(e) => { if (e && !e.dataset.on) { e.dataset.on = 1; e.focus(); } }} /></label>`}
+    ${error && html`<p class="err" role="alert">${error}</p>`}${!sent ? html`<${Busy} type="submit" cls="wide" disabled=${!phone.trim()} on=${send}>${T('کد را بفرست', 'Send the code')}<//>` : html`<${Busy} type="submit" cls="wide" disabled=${code.length < 4} on=${() => check(code)}>${T('ورود', 'Sign in')}<//><button type="button" class="plainlink again" disabled=${wait > 0} onClick=${send}>${wait ? T('ارسال دوباره تا ', 'Send again in ') + wait + T(' ثانیه', ' s') : T('ارسال دوبارهٔ کد', 'Send again')}</button>`}</form>`;
+}
+
 function Order({ site, plan, renew, close }) {
-  const [f, set] = useState({ name: '', contact: '', note: '' }), [error, setError] = useState(''), on = (k) => (e) => set((o) => ({ ...o, [k]: e.target.value })), q = ASK[site.contact];
+  const [, again] = useState(0);
+  if (signUp(site) && !boot.who) return html`<${Window} title=${T('ورود یا ثبت‌نام', 'Sign in or sign up')} close=${close}><${SignIn} name=${true} done=${() => again(1)} /><//>`;
+  return html`<${Placing} site=${site} plan=${plan} renew=${renew} close=${close} />`;
+}
+function Placing({ site, plan, renew, close }) {
+  const [f, set] = useState({ name: '', contact: '', note: '' }), [error, setError] = useState(''), on = (k) => (e) => set((o) => ({ ...o, [k]: e.target.value })), q = signUp(site) ? null : ASK[site.contact];
   const send = async () => {
     setError(''); if (q && !renew && !f.contact.trim()) return setError(q[0] + T(' را بنویس.', ' is needed.'));
     if (boot.draft) return setError(T('این فقط پیش‌نمایش است.', 'This is only a preview.'));
-    try { const o = await ask('order', JSON.stringify({ plan: plan.id, renew, ...f })); keep(o.code); close(); go('o/' + o.code); } catch (e) { setError(e.message); }
+    try { const o = await ask('order', JSON.stringify({ plan: plan.id, renew, ...f })); if (!signUp(site)) keep(o.code); close(); go('o/' + o.code); } catch (e) { setError(e.message); }
   };
   return html`<${Window} title=${plan.name} close=${close}><p class="sumline">${plan.totalGb ? gb(plan.totalGb) + T(' گیگ', ' GB') : T('حجم نامحدود', 'Unlimited traffic')}، ${days(plan.days)}، ${price(site, plan.price)}</p>
-    ${renew ? html`<p>${T('این بسته به همان کانفیگ فعلی‌ات اضافه می‌شود و لینکت عوض نمی‌شود.', 'This is added to the config you have. Your link stays the same.')}</p>` : html`<label class="f"><span>${T('اسم (اختیاری)', 'Name (optional)')}</span><input value=${f.name} onInput=${on('name')} autocomplete="name" maxlength="60" /></label>${q && html`<label class="f"><span>${q[0]}</span><input class=${fa ? '' : 'ltr'} type=${q[1]} value=${f.contact} onInput=${on('contact')} maxlength="80" /></label>`}<label class="f"><span>${T('توضیح (اختیاری)', 'Note (optional)')}</span><textarea value=${f.note} onInput=${on('note')} maxlength="500"></textarea></label>`}
+    ${renew ? html`<p>${T('این بسته به همان کانفیگ فعلی‌ات اضافه می‌شود و لینکت عوض نمی‌شود.', 'This is added to the config you have. Your link stays the same.')}</p>` : html`${!signUp(site) && html`<label class="f"><span>${T('اسم (اختیاری)', 'Name (optional)')}</span><input value=${f.name} onInput=${on('name')} autocomplete="name" maxlength="60" /></label>`}${q && html`<label class="f"><span>${q[0]}</span><input class=${fa ? '' : 'ltr'} type=${q[1]} value=${f.contact} onInput=${on('contact')} maxlength="80" /></label>`}<label class="f"><span>${T('توضیح (اختیاری)', 'Note (optional)')}</span><textarea value=${f.note} onInput=${on('note')} maxlength="500"></textarea></label>`}
     ${site.rules && html`<details><summary>${T('قوانین', 'Terms')}</summary><p>${site.rules}</p></details>`}
     ${error && html`<p class="err" role="alert">${error}</p>`}<${Busy} cls="wide" on=${send}>${plan.price ? T('ثبت سفارش و پرداخت', 'Order and pay') : T('ثبت سفارش', 'Order')}<//><//>`;
 }
@@ -119,7 +138,7 @@ function Ready({ site, o, plans }) {
 const HEAD = { new: T('سفارشت ثبت شد', 'Your order is in'), pending: T('در انتظار تأیید', 'Waiting for approval'), delivering: T('کانفیگت دارد ساخته می‌شود', 'Your config is being made'), done: T('کانفیگت آماده است', 'Your config is ready'), rejected: T('پرداخت تأیید نشد', 'The payment was not confirmed') };
 function Status({ site, plans, code }) {
   const [o, set] = useState(null), [error, setError] = useState('');
-  const load = async () => { try { const r = await ask('order/' + encodeURIComponent(code)); set(r); keep(r.code); setError(''); } catch (e) { setError(e.message); } };
+  const load = async () => { try { const r = await ask('order/' + encodeURIComponent(code)); set(r); if (!signUp(site)) keep(r.code); setError(''); } catch (e) { setError(e.message); } };
   useEffect(() => { set(null); load(); }, [code]);
   const waiting = o && (o.status === 'pending' || o.status === 'delivering');
   useEffect(() => { if (!waiting) return; const t = setInterval(() => { if (!document.hidden) load(); }, 10000); return () => clearInterval(t); }, [waiting, code]);
@@ -128,7 +147,28 @@ function Status({ site, plans, code }) {
     ${o.status === 'rejected' && html`<div class="panel"><p>${o.reason || T('رسید با پرداختی که رسیده جور نبود.', 'The receipt did not match a payment.')}</p><p>${T('اگر پرداخت کرده‌ای، رسید درست را دوباره بفرست یا به پشتیبانی پیام بده.', 'If you have paid, send the right receipt again or ask support.')}</p><${Talk} site=${site} /></div>`}
     ${(o.status === 'new' || o.status === 'rejected') && html`<${Pay} site=${site} o=${o} done=${set} />`}${waiting && html`<div class="panel"><div class="wait"><span>${o.price ? T('رسیدت رسید. همین که تأیید شود، کانفیگ همین‌جا می‌آید.', 'We have your receipt. The config appears here once it is approved.') : T('همین که تأیید شود، کانفیگ همین‌جا می‌آید.', 'The config appears here once it is approved.')}</span></div></div>`}
     ${o.status === 'done' && html`<${Ready} site=${site} o=${o} plans=${plans} />`}
-    <div class="panel"><h2>${T('کد سفارش', 'Order code')}</h2><div class="codebox"><b class="ltr">${pretty(o.code)}</b><button class="go small soft" onClick=${() => copy(pretty(o.code))}>${T('کپی', 'Copy')}</button></div><p class="sumline">${T('این کد را نگه دار و به کسی نده. با آن هر وقت بخواهی به این صفحه برمی‌گردی.', 'Keep this code to yourself. It brings you back to this page.')}</p></div>${waiting && reachable(site) && html`<div class="panel"><h2>${T('طول کشید؟', 'Taking long?')}</h2><${Talk} site=${site} /></div>`}`}</main><footer><div class="wrap">${site.footer || site.name}</div></footer>`;
+    ${boot.who ? html`<${Link} to="me" cls="go soft wide">${T('رفتن به پنل کاربری', 'Go to my account')}<//>` : html`<div class="panel"><h2>${T('کد سفارش', 'Order code')}</h2><div class="codebox"><b class="ltr">${pretty(o.code)}</b><button class="go small soft" onClick=${() => copy(pretty(o.code))}>${T('کپی', 'Copy')}</button></div><p class="sumline">${T('این کد را نگه دار و به کسی نده. با آن هر وقت بخواهی به این صفحه برمی‌گردی.', 'Keep this code to yourself. It brings you back to this page.')}</p></div>`}${waiting && reachable(site) && html`<div class="panel"><h2>${T('طول کشید؟', 'Taking long?')}</h2><${Talk} site=${site} /></div>`}`}</main><footer><div class="wrap">${site.footer || site.name}</div></footer>`;
+}
+
+const LEFT = (a) => { const left = a.total ? Math.max(0, a.total - a.used) : 0, over = !a.enable || a.expiry > 0 && a.expiry < Date.now() || a.total > 0 && !left; return { left, over, part: a.total ? left / a.total * 100 : 100 }; };
+const timeLeft = (a) => (!a.expiry ? T('بدون انقضا', 'No expiry') : a.expiry < 0 ? days(Math.round(-a.expiry / DAY)) : days(Math.max(0, Math.ceil((a.expiry - Date.now()) / DAY))));
+
+/** A customer's own page: their configs, their orders, and buying more. */
+function Account({ site, plans }) {
+  const [d, set] = useState(null), [error, setError] = useState(''), [open, setOpen] = useState(null), [renew, setRenew] = useState(null), [buy, setBuy] = useState(null), [form, setForm] = useState(''), [text, setText] = useState(''), [, again] = useState(0);
+  const load = async () => { try { set(await ask('me')); setError(''); } catch (e) { if (e.signIn) again((n) => n + 1); else setError(e.message); } };
+  useEffect(() => { document.title = T('پنل کاربری', 'My account') + ' | ' + site.name; if (boot.who) load(); }, []);
+  if (!boot.who) return html`<div class="plain"><${Nav} site=${site} /></div><main class="wrap page"><h1>${T('ورود یا ثبت‌نام', 'Sign in or sign up')}</h1><div class="panel"><${SignIn} name=${true} done=${() => { again((n) => n + 1); load(); }} /></div></main>`;
+  const show = async (c) => { try { setOpen({ ...(await ask('me/config/' + encodeURIComponent(c.id))), id: c.id, title: c.plan || c.email }); } catch (e) { setError(e.message); } };
+  const save = async () => { setError(''); try { await talk(form, form === 'add' ? { link: text } : { name: text }); if (form === 'name') boot.who.name = text; setForm(''); setText(''); await load(); } catch (e) { setError(e.message); } };
+  const state = { new: T('منتظر پرداخت', 'Not paid'), pending: T('منتظر تأیید', 'Waiting'), delivering: T('در حال تحویل', 'Delivering'), done: T('تحویل شد', 'Delivered'), rejected: T('تأیید نشد', 'Turned down') };
+  return html`<div class="plain"><${Nav} site=${site} /></div><main class="wrap page me"><h1>${d && d.name ? T('سلام ', 'Hello ') + d.name : T('پنل کاربری', 'My account')}</h1><p class="sumline"><bdi dir="ltr">${boot.who.phone}</bdi></p>${error && html`<p class="err" role="alert">${error}</p>`}
+    ${!d ? html`<p>${T('یک لحظه', 'One moment')}</p>` : html`<h2>${T('کانفیگ‌های من', 'My configs')}</h2>${d.configs.length ? html`<div class="mine">${d.configs.map((c) => { const a = c.account || { total: 0, used: 0, expiry: 0, enable: false }, x = LEFT(a); return html`<article class="panel" key=${c.id}><div class="codebox"><b style="letter-spacing:0">${c.plan || c.email}</b>${x.over && html`<span class="badge bad">${T('تمام شده', 'Run out')}</span>`}</div><div class="left"><div><span>${T('حجم باقی‌مانده', 'Traffic left')}</span><b>${a.total ? html`<bdi dir="ltr">${bytes(x.left)}</bdi>` : T('نامحدود', 'Unlimited')}</b></div><div><span>${T('زمان باقی‌مانده', 'Time left')}</span><b>${timeLeft(a)}</b></div></div><div class="bar"><i style=${'width:' + x.part + '%'}></i></div><div class="acts" style="margin-top:16px"><button class="go small" onClick=${() => show(c)}>${T('اتصال', 'Connect')}</button>${plans.length > 0 && html`<button class="go small soft" onClick=${() => setRenew(c)}>${T('تمدید', 'Renew')}</button>`}</div></article>`; })}</div>` : html`<div class="panel"><p>${T('هنوز کانفیگی نداری. یک بسته بخر تا همین‌جا بیاید.', 'No configs yet. Buy a plan and it shows up here.')}</p></div>`}
+      <h2>${T('خرید بستهٔ جدید', 'Buy a new plan')}</h2><${Plans} site=${{ ...site, look: 'row' }} plans=${plans} pick=${setBuy} label=${T('خرید', 'Buy')} />
+      ${d.orders.length > 0 && html`<h2>${T('سفارش‌ها', 'Orders')}</h2><div class="panel"><ul class="links">${d.orders.map((o) => html`<li key=${o.code}><span><b>${o.plan}</b>${o.renew ? T(' (تمدید)', ' (renewal)') : ''}<br/><small>${date(o.created)}، ${o.price ? num(o.price) + ' ' + site.currency : T('رایگان', 'Free')}</small></span><${Link} to=${'o/' + o.code} cls="go small soft">${state[o.status]}<//></li>`)}</ul></div>`}
+      <h2>${T('حساب', 'Account')}</h2><div class="panel">${form ? html`<label class="f" style="margin-top:0"><span>${form === 'add' ? T('لینک سابسکریپشن کانفیگی که داری', 'The subscription link you have') : T('اسم', 'Name')}</span><input class=${form === 'add' ? 'ltr' : ''} value=${text} onInput=${(e) => setText(e.target.value)} /></label><div class="acts" style="margin-top:14px"><${Busy} cls="small" disabled=${!text.trim()} on=${save}>${T('ذخیره', 'Save')}<//><button class="go small soft" onClick=${() => setForm('')}>${T('انصراف', 'Cancel')}</button></div>` : html`<div class="acts"><button class="go small soft" onClick=${() => { setForm('name'); setText(d.name); }}>${T('تغییر اسم', 'Change name')}</button><button class="go small soft" onClick=${() => { setForm('add'); setText(''); }}>${T('اضافه‌کردن کانفیگ قبلی', 'Add a config I have')}</button><button class="go small soft" onClick=${async () => { try { await talk('logout', {}); } catch (e) { /* gone anyway */ } boot.who = null; go(''); }}>${T('خروج', 'Sign out')}</button></div>`}</div>
+      ${reachable(site) && html`<h2>${T('پشتیبانی', 'Support')}</h2><${Talk} site=${site} />`}`}</main><footer><div class="wrap">${site.footer || site.name}</div></footer>
+    ${open && html`<${Window} title=${open.title} close=${() => setOpen(null)}><${Ready} site=${site} o=${open} plans=${[]} /><//>`}${renew && html`<${Window} title=${T('تمدید ', 'Renew ') + (renew.plan || renew.email)} close=${() => setRenew(null)}><${Plans} site=${{ ...site, look: 'row' }} plans=${plans} pick=${(p) => { const c = renew; setRenew(null); setBuy({ ...p, renew: c.id }); }} label=${T('انتخاب', 'Choose')} /><//>`}${buy && html`<${Order} site=${site} plan=${buy} renew=${buy.renew} close=${() => setBuy(null)} />`}`;
 }
 
 function Track({ site }) {
@@ -152,6 +192,6 @@ function Shop() {
   dress(site);
   if (boot.me) return html`<${Mine} site=${site} plans=${boot.plans} me=${boot.me} />`;
   const at = boot.draft ? [''] : location.pathname.slice(boot.base.length).split('/');
-  return at[0] === 'o' ? html`<${Status} site=${site} plans=${boot.plans} code=${at[1] || ''} />` : at[0] === 'track' ? html`<${Track} site=${site} />` : html`<${Front} site=${site} plans=${boot.plans} />`;
+  return at[0] === 'o' ? html`<${Status} site=${site} plans=${boot.plans} code=${at[1] || ''} />` : at[0] === 'me' ? html`<${Account} site=${site} plans=${boot.plans} />` : at[0] === 'track' ? html`<${Track} site=${site} />` : html`<${Front} site=${site} plans=${boot.plans} />`;
 }
 render(html`<${Shop} />`, document.getElementById('app'));

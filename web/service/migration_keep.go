@@ -21,6 +21,9 @@ type keptRows struct {
 	links   []model.Link
 	shop    []model.StoreSite
 	orders  []model.StoreOrder
+	people  []model.StoreCustomer
+	owned   []model.StoreOwned
+	sms     []model.StoreSms
 }
 
 func keepRows() *keptRows {
@@ -30,6 +33,9 @@ func keepRows() *keptRows {
 	db.Find(&k.links)
 	db.Find(&k.shop)
 	db.Find(&k.orders)
+	db.Find(&k.people)
+	db.Find(&k.owned)
+	db.Find(&k.sms)
 	return k
 }
 
@@ -60,9 +66,14 @@ func (k *keptRows) putBack() error {
 			if err := tx.Create(&k.shop).Error; err != nil {
 				return err
 			}
-			if len(k.orders) > 0 {
-				if err := tx.Create(&k.orders).Error; err != nil {
-					return err
+			for _, rows := range []struct {
+				n    int
+				list any
+			}{{len(k.orders), &k.orders}, {len(k.people), &k.people}, {len(k.owned), &k.owned}, {len(k.sms), &k.sms}} {
+				if rows.n > 0 {
+					if err := tx.Create(rows.list).Error; err != nil {
+						return err
+					}
 				}
 			}
 		}

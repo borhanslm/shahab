@@ -24,6 +24,7 @@ const usage = `usage:
   shahab ctl <control.sock> '{"cmd":"status"}'
   shahab benchd <addr> <secret> <lifetime seconds>
   shahab bench <addr> <secret> <seconds> <streams>
+  shahab exit <config.json>
   shahab version`
 
 func main() {
@@ -48,6 +49,13 @@ func main() {
 		var res *shahab.BenchResult
 		if res, err = shahab.BenchPort(context.Background(), args[1], args[2], seconds, streams); err == nil {
 			err = json.NewEncoder(os.Stdout).Encode(res)
+		}
+	case len(args) == 2 && args[0] == "exit":
+		var cfg *shahab.EgressConfig
+		if cfg, err = shahab.LoadEgress(args[1]); err == nil {
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+			err = shahab.ServeEgress(ctx, cfg)
 		}
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println(shahab.Version)

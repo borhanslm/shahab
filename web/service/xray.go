@@ -564,6 +564,9 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		logger.Warning("could not synthesize the carrier bridges:", err)
 	}
 
+	// Last, since its final rule takes everything the others left.
+	applyWaysOut(xrayConfig)
+
 	return xrayConfig, nil
 }
 

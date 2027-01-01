@@ -216,3 +216,21 @@ func NewToken() string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+// PostFrom makes a server send one JSON document to an address and gives what came back.
+// Neither is on a command line, where other users of the server could read them.
+func PostFrom(ctx context.Context, r Runner, url string, body []byte) ([]byte, error) {
+	out, err := r.Run(ctx, fmt.Sprintf(`exec curl -sS -m 15 -K - <<'SHAHAB_END'
+url = %s
+request = "POST"
+header = "Content-Type: application/json"
+data-binary = %s
+SHAHAB_END
+`, strconv.Quote(url), curlQuote(string(body))))
+	return []byte(out), err
+}
+
+// curlQuote writes a value for curl's configuration file.
+func curlQuote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(s) + `"`
+}

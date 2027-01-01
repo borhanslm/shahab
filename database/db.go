@@ -101,6 +101,10 @@ func allModels() []any {
 		// The shop website and what was ordered on it.
 		&model.StoreSite{},
 		&model.StoreOrder{},
+		&model.StoreCustomer{},
+		&model.StoreSession{},
+		&model.StoreOwned{},
+		&model.StoreSms{},
 		// Incoming tunnel requests from peer panels, awaiting this operator's
 		// approval (the tunnel half of the node pairing handshake). Purely
 		// additive; an old binary ignores the table.

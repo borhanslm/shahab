@@ -15,6 +15,7 @@ import (
 // StoreController is the seller's side of the shop website.
 type StoreController struct {
 	store service.StoreService
+	sms   service.SmsService
 }
 
 // NewStoreController wires the routes.
@@ -31,6 +32,13 @@ func NewStoreController(g *gin.RouterGroup) *StoreController {
 	api.POST("/orders/:id/approve", a.approve)
 	api.POST("/orders/:id/reject", a.reject)
 	api.POST("/orders/:id/del", a.del)
+	api.GET("/customers", a.customers)
+	api.POST("/customers/:id/block", a.block)
+	api.GET("/sms", func(c *gin.Context) {
+		jsonObj(c, gin.H{"sms": a.sms.Settings(), "ready": a.sms.Ready(), "trouble": service.SmsTrouble()}, nil)
+	})
+	api.POST("/sms", a.saveSms)
+	api.POST("/sms/test", a.testSms)
 	return a
 }
 
@@ -42,7 +50,7 @@ func (a *StoreController) site(c *gin.Context) {
 	cfg, on := a.store.Site()
 	s := &service.SettingService{}
 	subs, _ := s.GetSubEnable()
-	jsonObj(c, gin.H{"site": cfg, "enable": on, "served": subs, "url": s.SubBase(c.Request.Host) + "/", "sections": service.StoreSections}, nil)
+	jsonObj(c, gin.H{"site": cfg, "enable": on, "served": subs, "smsReady": a.sms.Ready(), "url": s.SubBase(c.Request.Host) + "/", "sections": service.StoreSections}, nil)
 }
 
 func (a *StoreController) saveSite(c *gin.Context) {
@@ -124,6 +132,54 @@ func (a *StoreController) reject(c *gin.Context) {
 		}
 		jsonObj(c, nil, nil)
 	}
+}
+
+func (a *StoreController) customers(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	rows, total, err := a.store.Customers(c.Query("search"), max(page, 1), 50)
+	if err != nil {
+		a.fail(c, err)
+		return
+	}
+	jsonObj(c, gin.H{"rows": rows, "total": total}, nil)
+}
+
+func (a *StoreController) block(c *gin.Context) {
+	if id, ok := a.id(c); ok {
+		if err := a.store.Block(id, c.PostForm("blocked") == "true"); err != nil {
+			a.fail(c, err)
+			return
+		}
+		jsonObj(c, nil, nil)
+	}
+}
+
+func (a *StoreController) saveSms(c *gin.Context) {
+	var in service.SmsSettings
+	if err := body(c, &in); err != nil {
+		a.fail(c, err)
+		return
+	}
+	if err := a.sms.Save(in); err != nil {
+		a.fail(c, err)
+		return
+	}
+	jsonObj(c, nil, nil)
+}
+
+// testSms sends one code, to see that the settings are right.
+func (a *StoreController) testSms(c *gin.Context) {
+	phone := service.NormalPhone(c.PostForm("phone"))
+	if phone == "" {
+		a.fail(c, common.NewError("شمارهٔ موبایل را کامل بنویس"))
+		return
+	}
+	code, err := a.sms.SendCode(c.Request.Context(), phone, "12345")
+	if err != nil {
+		a.fail(c, err)
+		return
+	}
+	jsonObj(c, code, nil)
 }
 
 func (a *StoreController) del(c *gin.Context) {

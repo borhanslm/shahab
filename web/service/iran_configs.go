@@ -71,6 +71,16 @@ func (s *LinkService) BuildConfigs(linkId int, kinds []string, prefix string) ([
 		if sub, err := s.settings.GetSubPort(); err == nil {
 			taken[sub] = true
 		}
+	} else {
+		// No tunnel carries them, so they are reached on this server itself, which may
+		// be behind a router too.
+		var here model.LinkServer
+		if database.GetDB().Where("local = ?", true).Limit(1).Find(&here).RowsAffected == 1 {
+			var err error
+			if open, err = parsePortSet(here.UserPorts); err != nil {
+				return nil, false, err
+			}
+		}
 	}
 	var out []MadeConfig
 	restart := false

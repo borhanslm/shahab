@@ -25,6 +25,7 @@ const (
 type StoreOrder struct {
 	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
 	Code       string `json:"code" gorm:"uniqueIndex"` // the customer's key to the order
+	CustomerId int    `json:"customerId" gorm:"index;default:0"`
 	PlanId     int    `json:"planId"`
 	PlanName   string `json:"planName"`
 	TotalGb    int64  `json:"totalGb"` // bytes, 0 = unlimited
@@ -50,3 +51,52 @@ type StoreOrder struct {
 
 // TableName pins the table name.
 func (StoreOrder) TableName() string { return "store_orders" }
+
+// StoreCustomer is somebody who signed up on the shop website with their mobile number.
+type StoreCustomer struct {
+	Id        int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	Phone     string `json:"phone" gorm:"uniqueIndex"` // 09xxxxxxxxx
+	Name      string `json:"name"`
+	Blocked   bool   `json:"blocked"`
+	CreatedAt int64  `json:"createdAt" gorm:"autoCreateTime:milli"`
+	SeenAt    int64  `json:"seenAt"`
+}
+
+// TableName pins the table name.
+func (StoreCustomer) TableName() string { return "store_customers" }
+
+// StoreSession is one signed-in browser. Only the hash of its secret is kept.
+type StoreSession struct {
+	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	CustomerId int    `json:"customerId" gorm:"index"`
+	Hash       string `json:"-" gorm:"uniqueIndex"`
+	SeenAt     int64  `json:"seenAt"`
+}
+
+// TableName pins the table name.
+func (StoreSession) TableName() string { return "store_sessions" }
+
+// StoreOwned is an account a customer added to their page themselves, by its link.
+type StoreOwned struct {
+	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	CustomerId int    `json:"customerId" gorm:"uniqueIndex:idx_store_owned,priority:1"`
+	Email      string `json:"email" gorm:"uniqueIndex:idx_store_owned,priority:2"`
+}
+
+// TableName pins the table name.
+func (StoreOwned) TableName() string { return "store_owned" }
+
+// StoreSms is how the shop sends text messages. There is one row; the secrets are sealed.
+type StoreSms struct {
+	Id       int    `json:"id" gorm:"primaryKey"`
+	Mode     string `json:"mode"` // otp, shared, base or line; see service/sms.go
+	ApiKey   string `json:"-"`
+	Username string `json:"username"`
+	Password string `json:"-"`
+	BodyId   int    `json:"bodyId"`  // the approved text the code goes into
+	ReadyId  int    `json:"readyId"` // the one that says an order is ready; 0 sends none
+	Sender   string `json:"sender"`  // the seller's own line
+}
+
+// TableName pins the table name.
+func (StoreSms) TableName() string { return "store_sms" }

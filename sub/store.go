@@ -30,7 +30,7 @@ func storeJSON(c *gin.Context, obj any, err error) {
 		if errors.Is(err, service.ErrStoreBusy) {
 			status = http.StatusTooManyRequests
 		}
-		c.JSON(status, gin.H{"success": false, "msg": err.Error()})
+		c.JSON(status, gin.H{"success": false, "msg": err.Error(), "signIn": errors.Is(err, service.ErrSignIn)})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "obj": obj})
@@ -77,9 +77,9 @@ func serveStore(c *gin.Context) {
 	c.Header("X-Frame-Options", "DENY")
 	c.Header("Referrer-Policy", "no-referrer") // an order's code is in its address
 	switch {
-	case read && (path == "" || path == "track" || len(part) == 2 && part[0] == "o"):
+	case read && (path == "" || path == "track" || path == "me" || len(part) == 2 && part[0] == "o"):
 		c.Header("Cache-Control", "no-store")
-		c.Data(http.StatusOK, "text/html; charset=utf-8", storePage(cfg, on, "/", nil, cfg.Intro))
+		c.Data(http.StatusOK, "text/html; charset=utf-8", storePage(cfg, on, "/", nil, customer(c), cfg.Intro))
 	case read && len(part) == 3 && part[0] == "shop" && part[1] == "order":
 		o, err := store.Order(part[2])
 		if err != nil {
@@ -93,7 +93,24 @@ func serveStore(c *gin.Context) {
 			storeJSON(c, nil, errors.New("سفارش درست نرسید؛ دوباره امتحان کن"))
 			return
 		}
-		answer(c, func() (*model.StoreOrder, error) { return store.Place(req, customerIP(c)) })
+		answer(c, func() (*model.StoreOrder, error) { return store.Place(req, customer(c), customerIP(c)) })
+	case c.Request.Method == http.MethodPost && len(part) == 2 && part[0] == "shop":
+		signIn(c, part[1])
+	case read && path == "shop/me":
+		who := customer(c)
+		if who == nil {
+			storeJSON(c, nil, service.ErrSignIn)
+			return
+		}
+		storeJSON(c, store.Page(who), nil)
+	case read && len(part) == 4 && part[0] == "shop" && part[1] == "me" && part[2] == "config":
+		who := customer(c)
+		if who == nil {
+			storeJSON(c, nil, service.ErrSignIn)
+			return
+		}
+		v, err := store.Config(who, part[3], c.Request.Host)
+		storeJSON(c, v, err)
 	case c.Request.Method == http.MethodPost && len(part) == 4 && part[0] == "shop" && part[1] == "order" && part[3] == "paid":
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.MaxReceipt+64<<10)
 		var picture []byte
@@ -116,6 +133,64 @@ func serveStore(c *gin.Context) {
 	}
 }
 
+const customerCookie = "shop"
+
+// customer is who a request comes from, when they are signed in.
+func customer(c *gin.Context) *model.StoreCustomer {
+	secret, err := c.Cookie(customerCookie)
+	if err != nil {
+		return nil
+	}
+	return store.Who(secret)
+}
+
+func setCustomer(c *gin.Context, secret string, seconds int) {
+	https := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	http.SetCookie(c.Writer, &http.Cookie{Name: customerCookie, Value: secret, Path: "/", MaxAge: seconds, HttpOnly: true, Secure: https, SameSite: http.SameSiteLaxMode})
+}
+
+// signIn answers for everything about a customer's own account. Each takes a JSON
+// document, which another site's form cannot send.
+func signIn(c *gin.Context, what string) {
+	var in struct{ Phone, Code, Name, Link string }
+	if !strings.HasPrefix(c.ContentType(), "application/json") || json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)).Decode(&in) != nil {
+		storeJSON(c, nil, errors.New("درخواست درست نرسید؛ دوباره امتحان کن"))
+		return
+	}
+	switch what {
+	case "code":
+		storeJSON(c, nil, store.SendLogin(c.Request.Context(), in.Phone, customerIP(c)))
+		return
+	case "login":
+		secret, who, err := store.Verify(in.Phone, in.Code, in.Name)
+		if err != nil {
+			storeJSON(c, nil, err)
+			return
+		}
+		setCustomer(c, secret, 90*24*3600)
+		storeJSON(c, gin.H{"phone": who.Phone, "name": who.Name}, nil)
+		return
+	}
+	who := customer(c)
+	if who == nil {
+		storeJSON(c, nil, service.ErrSignIn)
+		return
+	}
+	switch what {
+	case "logout":
+		secret, _ := c.Cookie(customerCookie)
+		store.SignOut(secret)
+		setCustomer(c, "", -1)
+		storeJSON(c, nil, nil)
+	case "name":
+		storeJSON(c, nil, store.Rename(who, in.Name))
+	case "add":
+		storeJSON(c, nil, store.Add(who, in.Link))
+	default:
+		c.String(http.StatusNotFound, "404 page not found")
+	}
+}
+
 func answer(c *gin.Context, do func() (*model.StoreOrder, error)) {
 	o, err := do()
 	if err != nil {
@@ -127,11 +202,14 @@ func answer(c *gin.Context, do func() (*model.StoreOrder, error)) {
 
 // storePage writes a page of the site. me is set for a customer's own page, which there
 // is with or without a shop.
-func storePage(cfg *service.StoreConfig, open bool, files string, me any, about string) []byte {
+func storePage(cfg *service.StoreConfig, open bool, files string, me any, who *model.StoreCustomer, about string) []byte {
 	view := store.View(cfg, "/")
 	view["base"], view["open"], view["me"] = "/", open, me
 	if !open {
 		view["plans"] = []string{}
+	}
+	if who != nil {
+		view["who"] = gin.H{"phone": who.Phone, "name": who.Name}
 	}
 	return ui.RenderStore(view, files, cfg.Lang, cfg.Name, about)
 }
@@ -167,5 +245,5 @@ func (a *SUBController) customerPage(c *gin.Context, subId, host, subURL, jsonUR
 	c.Header("Cache-Control", "no-store")
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Header("X-Frame-Options", "DENY")
-	c.Data(http.StatusOK, "text/html; charset=utf-8", storePage(cfg, open, a.subPath, me, ""))
+	c.Data(http.StatusOK, "text/html; charset=utf-8", storePage(cfg, open, a.subPath, me, customer(c), ""))
 }

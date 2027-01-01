@@ -62,7 +62,8 @@ type StoreConfig struct {
 	Pay       []StorePay  `json:"pay"`
 	PayNote   string      `json:"payNote"`
 	Currency  string      `json:"currency"`
-	Contact   string      `json:"contact"` // what is asked: phone, telegram, any or none
+	Login     string      `json:"login"`   // phone: customers sign up by text message first; none: they do not
+	Contact   string      `json:"contact"` // what is asked without signing up: phone, telegram, any or none
 	Telegram  string      `json:"telegram"`
 	Whatsapp  string      `json:"whatsapp"`
 	Instagram string      `json:"instagram"`
@@ -81,7 +82,7 @@ func defaultStore() *StoreConfig {
 		Lang: "fa", Name: "شهاب", Title: "اینترنت آزاد، بدون قطعی", Accent: "#ffb524", Tone: "auto", Look: "card",
 		Intro:    "بسته‌ات را انتخاب کن، کارت‌به‌کارت کن و رسیدش را بفرست. کانفیگت همین‌جا آماده می‌شود.",
 		Button:   "دیدن بسته‌ها",
-		Currency: "تومان", Contact: "any", Prefix: "shop",
+		Currency: "تومان", Login: "phone", Contact: "any", Prefix: "shop",
 		Sections: append([]string(nil), StoreSections...),
 		Features: []StoreText{
 			{"روی همهٔ دستگاه‌ها", "اندروید، آیفون، ویندوز و مک"},
@@ -90,7 +91,7 @@ func defaultStore() *StoreConfig {
 		},
 		Faq: []StoreText{
 			{"بعد از پرداخت چقدر طول می‌کشد؟", "بعد از اینکه رسیدت تأیید شد، کانفیگ همان لحظه در صفحهٔ سفارشت می‌آید."},
-			{"اگر صفحهٔ سفارش را گم کنم؟", "کد سفارشت را نگه دار و در بخش «پیگیری سفارش» وارد کن."},
+			{"کانفیگ‌هایم را کجا ببینم؟", "در پنل کاربری‌ات. با شمارهٔ موبایل وارد شو؛ حجم و زمان باقی‌مانده هم همان‌جاست."},
 			{"زمان بسته از کی شروع می‌شود؟", "از اولین باری که وصل می‌شوی."},
 		},
 	}
@@ -218,6 +219,9 @@ func (s *StoreService) View(cfg *StoreConfig, base string) map[string]any {
 
 // ---- orders -----------------------------------------------------------------
 
+// ErrSignIn answers somebody who has to sign in first.
+var ErrSignIn = errors.New("اول با شمارهٔ موبایلت وارد شو")
+
 // ErrStoreBusy answers when more orders arrive than any shop gets.
 var ErrStoreBusy = errors.New("سفارش‌ها زیاد است؛ چند دقیقهٔ دیگر دوباره امتحان کن")
 
@@ -268,8 +272,9 @@ type StoreRequest struct {
 	Renew   string `json:"renew"` // what is renewed: the code of a delivered order, or a subscription id
 }
 
-// Place records an order and returns it with its code.
-func (s *StoreService) Place(req StoreRequest, ip string) (*model.StoreOrder, error) {
+// Place records an order and returns it with its code. who is the signed-in customer, or
+// nil.
+func (s *StoreService) Place(req StoreRequest, who *model.StoreCustomer, ip string) (*model.StoreOrder, error) {
 	cfg, on := s.Site()
 	if !on {
 		return nil, errors.New("فروشگاه بسته است")
@@ -282,6 +287,14 @@ func (s *StoreService) Place(req StoreRequest, ip string) (*model.StoreOrder, er
 		Code: strings.ToUpper(presetRandomFrom("23456789abcdefghjkmnpqrstuvwxyz", 12)), SubId: presetRandomID(16),
 		PlanId: plan.Id, PlanName: plan.Name, TotalGb: plan.TotalGb, Days: plan.Days, LimitIp: plan.LimitIp, Price: plan.PriceToman,
 		Name: cleanLine(req.Name, 60), Contact: cleanLine(req.Contact, 80), Note: cleanLine(req.Note, 500), Status: model.OrderNew,
+	}
+	if who != nil {
+		o.CustomerId, o.Contact = who.Id, who.Phone
+		if o.Name == "" {
+			o.Name = who.Name
+		}
+	} else if cfg.Login == "phone" {
+		return nil, ErrSignIn
 	}
 	ids := make([]string, 0)
 	for _, id := range planInbounds(plan) {
@@ -533,7 +546,10 @@ func (s *StoreService) Approve(id int) (*model.StoreOrder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.byID(id)
+	if o, err = s.byID(id); err == nil {
+		go s.tellReady(*o)
+	}
+	return o, err
 }
 
 // Reject turns an order down; the customer sees why and may send another receipt.

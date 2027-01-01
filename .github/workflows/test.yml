@@ -41,7 +41,7 @@ jobs:
           sudo apt-get install -y -qq libsqlite3-dev gcc
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true

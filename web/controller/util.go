@@ -1,13 +1,10 @@
 package controller
 
 import (
-	"encoding/json"
-	"html/template"
 	"net"
 	"net/http"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/web/entity"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
@@ -106,76 +103,6 @@ func browserHost(c *gin.Context) string {
 	return host
 }
 
-// html renders an HTML template with the provided data and title.
-func html(c *gin.Context, name string, title string, data gin.H) {
-	if data == nil {
-		data = gin.H{}
-	}
-	data["title"] = title
-	data["host"] = browserHost(c)
-	data["request_uri"] = c.Request.RequestURI
-	data["base_path"] = c.GetString("base_path")
-	// Every page funnels through here and includes the sidebar with the dot, so
-	// putting the caller's permissions in once makes them available panel-wide with
-	// no round trip and no nav flicker on first paint.
-	//
-	// This drives what the UI SHOWS, never what it ALLOWS: the routes stay reachable
-	// by direct request, so the middleware is the enforcement. Hiding a tab is a
-	// courtesy, not a control.
-	data["perms"] = templatePerms(c)
-	data["me"] = currentUserId(c)
-	// A reseller's own limits, for the pages they actually use. Delivered with the
-	// page rather than over XHR because the client modal has to know BEFORE first
-	// paint whether to render an expiry field at all: fetching it would flash a
-	// control the reseller is not allowed to have. Empty map for everyone else, so
-	// a template reads {{ if .reseller.isReseller }} without a nil check.
-	data["reseller"] = templateReseller(c)
-	// JSON-safe copies for embedding inside <script> blocks. A raw Go map prints
-	// as map[key:value ...] which is not valid JavaScript and would abort the
-	// entire script block (blank page). These keep the map form for Go template
-	// conditionals and add a JSON form for JavaScript object literals.
-	//
-	// template.JS is load-bearing, not decoration. html/template treats a value
-	// interpolated into a JavaScript context as a JS STRING: it wraps it in double
-	// quotes and escapes it, so `{{ .permsJSON }}` rendered
-	// Object.assign({}, "{\"accessCoreSettings\":true,...}") — a 363-character
-	// STRING, not an object. Object.assign over a string copies its CHARACTERS into
-	// numeric keys and reports no error, so every JS guard that read
-	// PERMS.accessCoreSettings got undefined and failed SILENTLY: the overview's
-	// VPN-services card stopped fetching /panel/core/status and drew seventeen
-	// "unknown" chips reading "0 / 17", and the same line broke RESELLER. Marking
-	// the value template.JS tells the escaper it is already JavaScript, so it goes
-	// in verbatim as an object literal.
-	if permsJSON, err := json.Marshal(data["perms"]); err == nil {
-		data["permsJSON"] = template.JS(permsJSON)
-	}
-	if resellerJSON, err := json.Marshal(data["reseller"]); err == nil {
-		data["resellerJSON"] = template.JS(resellerJSON)
-	}
-	// The caller's own 2FA state, for the security panel's switch. The SECRET is
-	// never shipped: the settings blob used to carry it, which handed every
-	// logged-in admin the shared factor.
-	data["two_factor"] = currentTwoFactorEnabled(c)
-	// Personalisation (3.4.0, Zefira customize): brand name, accent
-	// color, hidden menu slugs and the customer dashboard message ride
-	// every page so the shell can apply them without a round trip.
-	if st, serr := (&service.SettingService{}).GetAllSetting(); serr == nil {
-		data["brandName"] = st.BrandName
-		data["accentColor"] = st.AccentColor
-		data["dashboardMessage"] = st.DashboardMessage
-		hidden := []string{}
-		for _, m := range strings.Split(st.HiddenMenus, ",") {
-			if m = strings.TrimSpace(m); m != "" {
-				hidden = append(hidden, m)
-			}
-		}
-		if hiddenJSON, jerr := json.Marshal(hidden); jerr == nil {
-			data["hiddenMenusJSON"] = template.JS(hiddenJSON)
-		}
-	}
-	c.HTML(http.StatusOK, name, getContext(data))
-}
-
 // currentUserId is the logged-in admin's id, 0 when logged out. The Admins page
 // uses it to stop an admin deleting or demoting themselves.
 func currentUserId(c *gin.Context) int {
@@ -272,22 +199,6 @@ func templateReseller(c *gin.Context) map[string]any {
 	out["allowOverview"] = p.AllowOverview
 	out["allowOverviewManage"] = p.AllowOverviewManage
 	return out
-}
-
-// getContext adds version and other context data to the provided gin.H.
-//
-// cur_ver is the release version, shown to the operator. asset_ver is what the
-// `assets/...?` query strings carry: a separate value because it has to change on
-// every build whose assets differ, which the release version does not.
-func getContext(h gin.H) gin.H {
-	a := gin.H{
-		"cur_ver":   config.GetVersion(),
-		"asset_ver": config.GetAssetVersion(),
-	}
-	for key, value := range h {
-		a[key] = value
-	}
-	return a
 }
 
 // isAjax checks if the request is an AJAX request.

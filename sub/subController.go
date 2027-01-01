@@ -3,11 +3,9 @@ package sub
 import (
 	"encoding/base64"
 	"fmt"
-	"html/template"
 	"strconv"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 
 	"github.com/gin-gonic/gin"
@@ -60,7 +58,7 @@ func expandSubPagePlaceholders(tmpl string, page PageData, subs []string) string
 	out = strings.ReplaceAll(out, "{SUB_BALANCERS}", balancers)
 	out = strings.ReplaceAll(out, "{HAPP_LINK}", happ)
 	// A bare fragment (no <html>) is wrapped in the panel's own skeleton so
-	// the design tokens and the subpage's asset bootstrapping still load. A
+	// the design tokens still load. A
 	// full document the operator wrote is served as-is.
 	if !strings.Contains(strings.ToLower(out), "<html") {
 		out = subPageSkeleton(out, page.BasePath)
@@ -285,38 +283,7 @@ func (a *SUBController) subs(c *gin.Context) {
 				c.String(200, expandSubPagePlaceholders(a.subPageTemplate, page, subs))
 				return
 			}
-			urls, happ, _ := subExtras(page.SId, page.SubUrl)
-			mirrors := make([]gin.H, len(urls))
-			for i, u := range urls {
-				mirrors[i] = gin.H{"n": i + 1, "url": u}
-			}
-			c.HTML(200, "subpage.html", gin.H{
-				"mirrors":         mirrors,
-				"happ":            template.URL(happ),
-				"title":           "subscription.title",
-				"cur_ver":         config.GetVersion(),
-				"asset_ver":       config.GetAssetVersion(),
-				"base_path":       page.BasePath,
-				"sId":             page.SId,
-				"download":        page.Download,
-				"upload":          page.Upload,
-				"total":           page.Total,
-				"used":            page.Used,
-				"remained":        page.Remained,
-				"expire":          page.Expire,
-				"expireDelayDays": page.ExpireDelayDays,
-				"lastOnline":      page.LastOnline,
-				"datepicker":      page.Datepicker,
-				"downloadByte":    page.DownloadByte,
-				"uploadByte":      page.UploadByte,
-				"totalByte":       page.TotalByte,
-				"subUrl":          page.SubUrl,
-				"subJsonUrl":      page.SubJsonUrl,
-				"subClashUrl":     page.SubClashUrl,
-				"result":          page.Result,
-				"configs":         page.Configs,
-				"host":            page.Host,
-			})
+			a.customerPage(c, subId, host, page.SubUrl, page.SubJsonUrl, page.SubClashUrl, subs)
 			return
 		}
 

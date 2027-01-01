@@ -89,7 +89,7 @@ var defaultValueMap = map[string]string{
 	"nodeApiToken":                "",
 	"nodeHubUrl":                  "",
 	"nodeHubToken":                "",
-	"systemdServiceName":          "vpn-ui",
+	"systemdServiceName":          "shahab",
 	"subEnable":                   "true",
 	"subJsonEnable":               "false",
 	"subTitle":                    "",

@@ -105,7 +105,7 @@ func (a *FeaturesController) TetraPayCallback(c *gin.Context) {
 }
 
 func (a *FeaturesController) page(c *gin.Context) {
-	html(c, "features.html", "pages.features.title", nil)
+	shell(c, "app")
 }
 
 // ---- audit ------------------------------------------------------------

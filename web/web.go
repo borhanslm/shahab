@@ -1,4 +1,4 @@
-// Package web provides the main web server implementation for the vpn-ui panel,
+// Package web provides the main web server implementation for the shahab panel,
 // including HTTP/HTTPS serving, routing, templates, and background job scheduling.
 package web
 
@@ -8,12 +8,9 @@ import (
 	"crypto/tls"
 	"embed"
 	"fmt"
-	"html/template"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
-	"os"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -30,6 +27,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/web/middleware"
 	"github.com/mhsanaei/3x-ui/v2/web/network"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
+	"github.com/mhsanaei/3x-ui/v2/web/ui"
 	"github.com/mhsanaei/3x-ui/v2/web/websocket"
 
 	"github.com/gin-contrib/gzip"
@@ -39,64 +37,12 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-//go:embed assets
-var assetsFS embed.FS
-
-//go:embed html/*
-var htmlFS embed.FS
-
 //go:embed translation/*
 var i18nFS embed.FS
 
 var startTime = time.Now()
 
-type wrapAssetsFS struct {
-	embed.FS
-}
-
-func (f *wrapAssetsFS) Open(name string) (fs.File, error) {
-	file, err := f.FS.Open("assets/" + name)
-	if err != nil {
-		return nil, err
-	}
-	return &wrapAssetsFile{
-		File: file,
-	}, nil
-}
-
-type wrapAssetsFile struct {
-	fs.File
-}
-
-func (f *wrapAssetsFile) Stat() (fs.FileInfo, error) {
-	info, err := f.File.Stat()
-	if err != nil {
-		return nil, err
-	}
-	return &wrapAssetsFileInfo{
-		FileInfo: info,
-	}, nil
-}
-
-type wrapAssetsFileInfo struct {
-	fs.FileInfo
-}
-
-func (f *wrapAssetsFileInfo) ModTime() time.Time {
-	return startTime
-}
-
-// EmbeddedHTML returns the embedded HTML templates filesystem for reuse by other servers.
-func EmbeddedHTML() embed.FS {
-	return htmlFS
-}
-
-// EmbeddedAssets returns the embedded assets filesystem for reuse by other servers.
-func EmbeddedAssets() embed.FS {
-	return assetsFS
-}
-
-// Server represents the main web server for the vpn-ui panel with controllers, services, and scheduled jobs.
+// Server represents the main web server for the shahab panel with controllers, services, and scheduled jobs.
 type Server struct {
 	httpServer *http.Server
 	listener   net.Listener
@@ -196,53 +142,6 @@ func NewServer() *Server {
 	}
 }
 
-// getHtmlFiles walks the local `web/html` directory and returns a list of
-// template file paths. Used only in debug/development mode.
-func (s *Server) getHtmlFiles() ([]string, error) {
-	files := make([]string, 0)
-	dir, _ := os.Getwd()
-	err := fs.WalkDir(os.DirFS(dir), "web/html", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		files = append(files, path)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return files, nil
-}
-
-// getHtmlTemplate parses embedded HTML templates from the bundled `htmlFS`
-// using the provided template function map and returns the resulting
-// template set for production usage.
-func (s *Server) getHtmlTemplate(funcMap template.FuncMap) (*template.Template, error) {
-	t := template.New("").Funcs(funcMap)
-	err := fs.WalkDir(htmlFS, "html", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		if d.IsDir() {
-			newT, err := t.ParseFS(htmlFS, path+"/*.html")
-			if err != nil {
-				// ignore
-				return nil
-			}
-			t = newT
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return t, nil
-}
-
 // initRouter initializes Gin, registers middleware, templates, static
 // assets, controllers and returns the configured engine.
 func (s *Server) initRouter() (*gin.Engine, error) {
@@ -275,7 +174,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		return nil, err
 	}
 	engine.Use(gzip.Gzip(gzip.DefaultCompression))
-	assetsBasePath := basePath + "assets/"
 
 	store := cookie.NewStore(secret)
 	// Configure default session cookie options, including expiration (MaxAge)
@@ -288,70 +186,21 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		sessionOptions.MaxAge = sessionMaxAge * 60 // minutes -> seconds
 	}
 	store.Options(sessionOptions)
-	engine.Use(sessions.Sessions("vpn-ui", store))
+	engine.Use(sessions.Sessions("shahab", store))
 	engine.Use(func(c *gin.Context) {
 		c.Set("base_path", basePath)
 	})
-	// A year is only safe because the URL carries a token derived from the asset
-	// bytes (see assetFingerprint): a changed file means a changed URL, so nothing
-	// cached under the old one is ever wanted again.
-	//
-	// Debug mode is the exception. There the assets are read from the working tree
-	// on every request so an edit shows up without a restart, but the token is
-	// fixed at start and cannot follow those edits, so a long max-age would freeze
-	// the browser on whatever it loaded first. That is the shape of bug this whole
-	// mechanism exists to prevent, so debug does not cache at all.
-	assetCacheControl := "max-age=31536000"
-	if config.IsDebug() {
-		assetCacheControl = "no-store"
-	}
-	engine.Use(func(c *gin.Context) {
-		uri := c.Request.RequestURI
-		if strings.HasPrefix(uri, assetsBasePath) {
-			c.Header("Cache-Control", assetCacheControl)
-		}
-	})
-
 	// init i18n
 	err = locale.InitLocalizer(i18nFS, &s.settingService)
 	if err != nil {
 		return nil, err
 	}
 
-	// Apply locale middleware for i18n
-	i18nWebFunc := func(key string, params ...string) string {
-		return locale.I18n(locale.Web, key, params...)
-	}
-	// Register template functions before loading templates
-	funcMap := template.FuncMap{
-		"i18n": i18nWebFunc,
-	}
-	engine.SetFuncMap(funcMap)
 	engine.Use(locale.LocalizerMiddleware())
 
-	// Publish the token the templates stamp on every asset URL. Done before the
-	// templates are registered so the first page served already carries it.
-	config.SetAssetVersion(assetFingerprint())
-
-	// set static files and template
-	if config.IsDebug() {
-		// for development
-		files, err := s.getHtmlFiles()
-		if err != nil {
-			return nil, err
-		}
-		// Use the registered func map with the loaded templates
-		engine.LoadHTMLFiles(files...)
-		engine.StaticFS(basePath+"assets", http.FS(os.DirFS("web/assets")))
-	} else {
-		// for production
-		template, err := s.getHtmlTemplate(funcMap)
-		if err != nil {
-			return nil, err
-		}
-		engine.SetHTMLTemplate(template)
-		engine.StaticFS(basePath+"assets", http.FS(&wrapAssetsFS{FS: assetsFS}))
-	}
+	// Every address of the front-end's files carries this, so a browser never mixes the
+	// files of two builds.
+	config.SetAssetVersion(config.GetVersion() + "-" + ui.Digest())
 
 	// Apply the redirect middleware (`/xui` to `/panel`)
 	engine.Use(middleware.RedirectMiddleware(basePath))
@@ -365,28 +214,20 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	s.panel = controller.NewXUIController(g)
 	s.api = controller.NewAPIController(g, s.customGeoService)
 	s.node = controller.NewNodeController(g)
-	// The service worker lives at the panel's own <basePath>/sw.js, which is
-	// the narrowest scope a browser allows for a worker whose script URL is
-	// under the base path. Registering it from /assets/sw.js with a scope of
-	// <basePath>/ is rejected with a SecurityError, so the worker would never
-	// run and the PWA cache would silently never fill.
+	// Panels this one replaces left a service worker in the browsers of their operators,
+	// which would go on showing its stored pages. This one clears them and leaves.
 	g.GET("/sw.js", func(c *gin.Context) {
-		f, err := assetsFS.Open("assets/sw.js")
-		if err != nil {
-			c.Status(http.StatusNotFound)
-			return
-		}
-		defer f.Close()
-		c.Data(http.StatusOK, "application/javascript; charset=utf-8", func() []byte {
-			b, _ := io.ReadAll(f)
-			return b
-		}())
+		c.Header("Cache-Control", "no-store")
+		c.Data(http.StatusOK, "text/javascript; charset=utf-8", []byte(`self.addEventListener("install",()=>self.skipWaiting());
+self.addEventListener("activate",(e)=>e.waitUntil((async()=>{for(const k of await caches.keys())await caches.delete(k);await self.registration.unregister();for(const c of await self.clients.matchAll({type:"window"}))c.navigate(c.url)})()));`))
 	})
 
 	// The native tunnel engine's UI: the wizard page + the /panel/api/tunnels
 	// routes. Mounted on the same basePath group as the rest of the panel.
 	s.tunnel = controller.NewTunnelController(g)
 	controller.NewLinksController(g)
+	controller.NewUIController(g)
+	controller.NewStoreController(g)
 	// 3.4.0 feature wave: audit/templates/shop/AI/API-docs page and the
 	// token-gated MCP endpoint.
 	controller.NewFeaturesController(g)
@@ -439,7 +280,7 @@ func (s *Server) startTask() {
 	// location setting is known, so the jobs below are all scheduled on it.
 	//
 	// Before ANY Init* below touches the host: work out what on this box was already
-	// here and what vpn-ui put here, and write it down. The Init* calls create netdevs
+	// here and what shahab put here, and write it down. The Init* calls create netdevs
 	// and rewrite shared config files, and the reconcilers that follow delete whatever
 	// they believe is theirs, so the ownership record has to exist first. See
 	// service/ownership.go.
@@ -843,7 +684,7 @@ func (s *Server) Start() (err error) {
 	if hostDisp == "" || hostDisp == "0.0.0.0" || hostDisp == "::" {
 		hostDisp = "0.0.0.0"
 	}
-	fmt.Printf("\nvpn-ui panel listening on %s://%s:%d%s\n\n", scheme, hostDisp, port, basePath)
+	fmt.Printf("\nshahab panel listening on %s://%s:%d%s\n\n", scheme, hostDisp, port, basePath)
 
 	s.httpServer = &http.Server{
 		Handler: engine,

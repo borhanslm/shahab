@@ -13,7 +13,7 @@ import (
 //
 // This is a regression guard for a production incident: `go test ./...` run on
 // a live panel host walked config.LegacyDBPaths(), found the panel's real
-// database in /opt/vpn-ui, and MOVED it into the test's temporary folder. The
+// database in /opt/shahab, and MOVED it into the test's temporary folder. The
 // panel then started on an empty database and lost every inbound, account and
 // setting until an operator restored a backup.
 //
@@ -26,11 +26,11 @@ func TestInitDBNeverAdoptsARealInstallDatabaseFromATestBinary(t *testing.T) {
 	// A populated database in the shape the discovery probe looks at, sitting
 	// where the discovery list would find a real install.
 	legacyDir := t.TempDir()
-	legacy := filepath.Join(legacyDir, "vpn-ui.db")
+	legacy := filepath.Join(legacyDir, "shahab.db")
 	makeTestDB(t, legacy, 1, 7, 9)
 
 	// The path the panel would open in the test.
-	current := filepath.Join(t.TempDir(), "vpn-ui.db")
+	current := filepath.Join(t.TempDir(), "shahab.db")
 
 	// The real entry point: it consults config.LegacyDBPaths() and must
 	// refuse to touch anything when it runs as a test binary.
@@ -50,8 +50,8 @@ func TestInitDBNeverAdoptsARealInstallDatabaseFromATestBinary(t *testing.T) {
 // the upgrade path.
 func TestMigrateLegacyDBFromStillAdoptsOutsideATestBinary(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "new", "vpn-ui.db")
-	legacy := filepath.Join(dir, "old", "vpn-ui.db")
+	current := filepath.Join(dir, "new", "shahab.db")
+	legacy := filepath.Join(dir, "old", "shahab.db")
 	makeTestDB(t, legacy, 1, 4, 4)
 
 	migrateLegacyDBFrom(current, []string{legacy})
@@ -66,8 +66,8 @@ func TestMigrateLegacyDBFromStillAdoptsOutsideATestBinary(t *testing.T) {
 // contain a path outside the operator's own machine in a way a test can
 // consume. The explicit-folder rule already exists; this pins it.
 func TestLegacyDiscoveryIsSuppressedByAnExplicitDBFolder(t *testing.T) {
-	t.Setenv("VPNUI_DB_FOLDER", t.TempDir())
+	t.Setenv("SHAHAB_DB_FOLDER", t.TempDir())
 	if paths := config.LegacyDBPaths(); len(paths) != 0 {
-		t.Fatalf("VPNUI_DB_FOLDER must suppress discovery, got %v", paths)
+		t.Fatalf("SHAHAB_DB_FOLDER must suppress discovery, got %v", paths)
 	}
 }

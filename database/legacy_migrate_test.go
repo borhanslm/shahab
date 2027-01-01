@@ -93,7 +93,7 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("SQLite migration tests require Linux with CGO-backed sqlite3")
 	}
-	path := filepath.Join(t.TempDir(), "vpn-ui.db")
+	path := filepath.Join(t.TempDir(), "shahab.db")
 	writeLegacySanaeiDB(t, path)
 
 	if err := InitDB(path); err != nil {
@@ -194,7 +194,7 @@ func TestInitDBFailureLeavesNoHandle(t *testing.T) {
 	}
 	// A directory where the database file should be: every open/query
 	// fails, deterministically, on any host.
-	path := filepath.Join(t.TempDir(), "vpn-ui.db")
+	path := filepath.Join(t.TempDir(), "shahab.db")
 	if err := mkdirAll(t, path); err != nil {
 		t.Fatal(err)
 	}

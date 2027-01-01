@@ -1,4 +1,4 @@
-// Package config provides configuration management utilities for the vpn-ui panel,
+// Package config provides configuration management utilities for the shahab panel,
 // including version information, logging levels, database paths, and environment variable handling.
 package config
 
@@ -28,7 +28,7 @@ const (
 	Error   LogLevel = "error"
 )
 
-// GetVersion returns the version string of the vpn-ui application.
+// GetVersion returns the version string of the shahab application.
 func GetVersion() string {
 	return strings.TrimSpace(version)
 }
@@ -44,20 +44,20 @@ var panelRepoDefault string
 // binary and release notes from:
 //
 //  1. the build-time -ldflags value (what a fork's release binary carries),
-//  2. the VPNUI_REPO environment variable (an operator override on a running
+//  2. the SHAHAB_REPO environment variable (an operator override on a running
 //     host, no recompile),
 //  3. the upstream default, so a never-stamped binary still works.
 func GetPanelRepo() string {
 	if r := strings.TrimSpace(panelRepoDefault); r != "" {
 		return r
 	}
-	if r := strings.TrimSpace(os.Getenv("VPNUI_REPO")); r != "" {
+	if r := strings.TrimSpace(os.Getenv("SHAHAB_REPO")); r != "" {
 		return r
 	}
 	return "borhanslm/shahab"
 }
 
-// GetName returns the name of the vpn-ui application.
+// GetName returns the name of the shahab application.
 func GetName() string {
 	return strings.TrimSpace(name)
 }
@@ -95,21 +95,21 @@ func GetLogLevel() LogLevel {
 	if IsDebug() {
 		return Debug
 	}
-	logLevel := os.Getenv("VPNUI_LOG_LEVEL")
+	logLevel := os.Getenv("SHAHAB_LOG_LEVEL")
 	if logLevel == "" {
 		return Info
 	}
 	return LogLevel(logLevel)
 }
 
-// IsDebug returns true if debug mode is enabled via the VPNUI_DEBUG environment variable.
+// IsDebug returns true if debug mode is enabled via the SHAHAB_DEBUG environment variable.
 func IsDebug() bool {
-	return os.Getenv("VPNUI_DEBUG") == "true"
+	return os.Getenv("SHAHAB_DEBUG") == "true"
 }
 
-// GetBinFolderPath returns the path to the binary folder, defaulting to "bin" if not set via VPNUI_BIN_FOLDER.
+// GetBinFolderPath returns the path to the binary folder, defaulting to "bin" if not set via SHAHAB_BIN_FOLDER.
 func GetBinFolderPath() string {
-	binFolderPath := os.Getenv("VPNUI_BIN_FOLDER")
+	binFolderPath := os.Getenv("SHAHAB_BIN_FOLDER")
 	if binFolderPath == "" {
 		binFolderPath = "bin"
 	}
@@ -134,11 +134,11 @@ func getBaseDir() string {
 }
 
 // GetDBFolderPath returns the folder that holds the database file. It defaults to
-// the directory of the binary (overridable with VPNUI_DB_FOLDER) so a copied or
+// the directory of the binary (overridable with SHAHAB_DB_FOLDER) so a copied or
 // moved install carries its data with it, rather than silently sharing a fixed
-// /etc/vpn-ui. Legacy installs are migrated from LegacyDBPath on first init.
+// /etc/shahab. Legacy installs are migrated from LegacyDBPath on first init.
 func GetDBFolderPath() string {
-	dbFolderPath := os.Getenv("VPNUI_DB_FOLDER")
+	dbFolderPath := os.Getenv("SHAHAB_DB_FOLDER")
 	if dbFolderPath != "" {
 		return dbFolderPath
 	}
@@ -146,17 +146,14 @@ func GetDBFolderPath() string {
 }
 
 // dbBaseName is the database file's base name (without extension). It is fixed
-// rather than derived from GetName() so the on-disk DB is always "vpn-ui.db".
-const dbBaseName = "vpn-ui"
+// rather than derived from GetName() so the on-disk DB is always "shahab.db".
+const dbBaseName = "shahab"
 
 // LegacyDBNames lists the database file names an upgrade may have left behind,
 // in the order they are preferred when more than one exists.
 //
-// vpn-ui.db MUST be first: the rebrand from vpn-ui to vpn-ui in v2.9.3 means
-// every existing installation has its data in vpn-ui.db. The new binary
-// creates vpn-ui.db by default, so without this legacy path the panel would
-// start on an empty database and the operator would lose all inbounds,
-// clients, and traffic counters.
+// The two panels this one grew from: an installation of either is taken over with its
+// inbounds, clients and counters instead of starting empty.
 var LegacyDBNames = []string{"vpn-ui.db", "x-ui.db"}
 
 // GetDBPath returns the full path to the database file (next to the binary).
@@ -169,7 +166,7 @@ func GetDBPath() string {
 //
 // It covers more than "next to the binary" on purpose. The panel's DB lives next
 // to the executable, so ANY change to where the executable is installed — a
-// deploy.sh update from an older layout, a move to /opt/vpn-ui, an operator
+// deploy.sh update from an older layout, a move to /opt/shahab, an operator
 // dropping the binary somewhere new — silently starts the new binary on a fresh,
 // empty database next to itself. The operator then sees an empty panel, zero
 // inbounds and none of their clients, with no error anywhere. Discovered-but-
@@ -179,10 +176,10 @@ func GetDBPath() string {
 //
 // Order matters: the binary's own directory and its parent first, then the
 // historical install prefixes, then /root where a hand-run binary often lives.
-// The current GetDBPath is never included, and an explicit VPNUI_DB_FOLDER means
+// The current GetDBPath is never included, and an explicit SHAHAB_DB_FOLDER means
 // "this directory, do not look elsewhere": nil.
 func LegacyDBPaths() []string {
-	if os.Getenv("VPNUI_DB_FOLDER") != "" {
+	if os.Getenv("SHAHAB_DB_FOLDER") != "" {
 		return nil
 	}
 	bin := GetDBFolderPath()
@@ -190,6 +187,7 @@ func LegacyDBPaths() []string {
 	dirs := []string{
 		bin,
 		filepath.Dir(bin),
+		"/opt/shahab",
 		"/opt/vpn-ui",
 		"/usr/local/vpn-ui",
 		"/etc/vpn-ui",
@@ -197,7 +195,6 @@ func LegacyDBPaths() []string {
 		"/usr/local/x-ui",
 		"/etc/x-ui",
 		"/var/lib/x-ui",
-		"/opt/vpn-ui",
 		"/root",
 	}
 	seen := map[string]bool{current: true}
@@ -217,11 +214,11 @@ func LegacyDBPaths() []string {
 
 // GetLogFolder returns the path to the log folder based on environment variables or platform defaults.
 func GetLogFolder() string {
-	logFolderPath := os.Getenv("VPNUI_LOG_FOLDER")
+	logFolderPath := os.Getenv("SHAHAB_LOG_FOLDER")
 	if logFolderPath != "" {
 		return logFolderPath
 	}
-	return "/var/log/vpn-ui"
+	return "/var/log/shahab"
 }
 
 // DB migration (moving/renaming a legacy database to GetDBPath) is handled

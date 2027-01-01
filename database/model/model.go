@@ -1,4 +1,4 @@
-// Package model defines the database models and data structures used by the vpn-ui panel.
+// Package model defines the database models and data structures used by the shahab panel.
 package model
 
 import (
@@ -64,7 +64,7 @@ type ClientExternalProxy struct {
 	Remark string `json:"remark"`
 }
 
-// User represents an admin account in the vpn-ui panel.
+// User represents an admin account in the shahab panel.
 //
 // Password and TwoFactorToken are secrets and carry json:"-" so they can never be
 // serialized out to the browser: the panel's session cookie is signed but NOT
@@ -472,7 +472,7 @@ func stripClientFlow(settings string) string {
 	return string(out)
 }
 
-// Setting stores key-value configuration settings for the vpn-ui panel.
+// Setting stores key-value configuration settings for the shahab panel.
 type Setting struct {
 	Id    int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
 	Key   string `json:"key" form:"key"`
@@ -1009,7 +1009,7 @@ func (InboundClientGroup) TableName() string { return "inbound_client_groups" }
 // is a foreign server that relays Hub traffic to the Internet (or, in Reverse
 // mode, receives foreign client inbounds and egresses to the Hub).
 //
-// Each node runs the same vpn-ui binary. The Hub holds a CA + its own cert;
+// Each node runs the same shahab binary. The Hub holds a CA + its own cert;
 // every Spoke holds a leaf cert signed by that CA. Auth is per-node mTLS: the
 // XHTTP/TUIC stream settings carry clientCerts on the Hub's inbound and
 // serverName + clientCert on each Spoke's outbound, so no token is shared
@@ -1074,7 +1074,7 @@ type TunnelSpokeStatus struct {
 }
 
 // Node is one remote panel the dashboard manages. Each entry points at another
-// box running the same vpn-ui binary; the dashboard polls its public status
+// box running the same shahab binary; the dashboard polls its public status
 // endpoint with the shared token and shows its health and counts alongside its
 // own. This is a monitoring surface only: the hub reads a remote node, it does
 // not write to it, so a misbehaving remote panel can never reach this one.

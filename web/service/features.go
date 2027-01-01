@@ -42,7 +42,13 @@ func (s *ClientTemplateService) Save(t *model.ClientTemplate) (*model.ClientTemp
 	}
 	if t.Id == 0 {
 		t.CreatedAt = time.Now().UnixMilli()
-		err := db.Create(t).Error
+		want := *t // see ShopPlanService.Save
+		if err := db.Create(t).Error; err != nil {
+			return nil, err
+		}
+		want.Id = t.Id
+		*t = want
+		err := db.Save(t).Error
 		return t, err
 	}
 	var old model.ClientTemplate
@@ -94,8 +100,8 @@ func (s *ShopPlanService) Save(p *model.ShopPlan) (*model.ShopPlan, error) {
 	if p.TotalGb < 0 || p.PriceStars < 0 || p.PriceTetra < 0 {
 		return nil, errors.New("plan values must not be negative")
 	}
-	if p.InboundId <= 0 {
-		return nil, errors.New("plan must pick an inbound to deliver on")
+	if p.PriceToman < -1 || p.LimitIp < 0 || p.InboundId < 0 {
+		return nil, errors.New("plan values must not be negative")
 	}
 	db := database.GetDB()
 	var count int64
@@ -109,7 +115,15 @@ func (s *ShopPlanService) Save(p *model.ShopPlan) (*model.ShopPlan, error) {
 	}
 	if p.Id == 0 {
 		p.CreatedAt = time.Now().UnixMilli()
-		err := db.Create(p).Error
+		// Written twice: a create takes false and 0 for "not given" and stores the
+		// column's default instead, which the save then corrects.
+		want := *p
+		if err := db.Create(p).Error; err != nil {
+			return nil, err
+		}
+		want.Id = p.Id
+		*p = want
+		err := db.Save(p).Error
 		return p, err
 	}
 	var old model.ShopPlan

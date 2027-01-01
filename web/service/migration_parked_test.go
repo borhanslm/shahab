@@ -17,7 +17,7 @@ import (
 // What these pin: the pass succeeds with a parked account present, and the
 // parked row itself survives the pass untouched.
 func TestMigrationAccountsPassKeepsAParkedAccount(t *testing.T) {
-	// The same bootstrap migrationaccounts_test.go uses: VPNUI_DB_FOLDER points
+	// The same bootstrap migrationaccounts_test.go uses: SHAHAB_DB_FOLDER points
 	// config.GetDBPath at the test database, so the pre-flight backup has a real
 	// file to copy instead of silently skipping the whole pass.
 	svc := newAccountsDB(t)

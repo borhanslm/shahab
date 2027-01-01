@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -75,10 +74,6 @@ func overviewCall(t *testing.T, user *model.User, method, path, body string) str
 func overviewNav(t *testing.T, user *model.User, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	r := gin.New()
-	// A stand-in for the real index.html, which is not parsed here: c.HTML with no
-	// template set panics before any assertion runs. Only "the handler was reached"
-	// is being measured.
-	r.SetHTMLTemplate(template.Must(template.New("index.html").Parse(overviewBody)))
 	r.Use(func(c *gin.Context) {
 		c.Set("LOGIN_USER_ROW", user)
 		c.Set("base_path", "/")
@@ -97,9 +92,8 @@ func overviewNav(t *testing.T, user *model.User, path string) *httptest.Response
 	return w
 }
 
-// overviewBody is what the stand-in template renders, so a test can tell "the page
-// was served" from "the request was refused" without parsing anything.
-const overviewBody = "overview page"
+// overviewBody is in every page the front-end is served with and in no refusal.
+const overviewBody = `<div id="app">`
 
 // permCtx is a bare context carrying just what landingPath reads, for the cases that
 // are about the resolver itself rather than about a route.

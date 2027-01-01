@@ -303,70 +303,8 @@ func TestTranslationKeyParity(t *testing.T) {
 	}
 }
 
-// templateI18nKeyRe matches the keys templates hand to the i18n func. The
-// character class deliberately excludes punctuation so a documented example such
-// as `i18n "..."` inside a script comment is not mistaken for a real key.
-var templateI18nKeyRe = regexp.MustCompile(`i18n\s+"([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)"`)
-
-// testTemplateKeys returns every key the panel's templates ask for, walking the
-// html directory on disk so nested modals are included.
-func testTemplateKeys(t *testing.T) map[string]bool {
-	t.Helper()
-	keys := map[string]bool{}
-	err := fs.WalkDir(os.DirFS("html"), ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".html") {
-			return nil
-		}
-		raw, err := fs.ReadFile(os.DirFS("html"), path)
-		if err != nil {
-			return err
-		}
-		for _, m := range templateI18nKeyRe.FindAllStringSubmatch(string(raw), -1) {
-			keys[m[1]] = true
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk html: %v", err)
-	}
-	if len(keys) < 1000 {
-		t.Fatalf("only %d template keys found; the walk is not seeing the templates", len(keys))
-	}
-	return keys
-}
-
-// TestTemplateKeysAreTranslated is the guard that was missing when the panel
-// shipped pages whose labels rendered as the literal key ("pages.tunnels.add")
-// in every language. Parity between locale files cannot catch that: a key can be
-// absent from every file at once. This walks the templates themselves and
-// requires each key in the locales the release ships translated (en_US and
-// fa_IR), which is what the panel falls back to before giving up and printing
-// the raw key.
-func TestTemplateKeysAreTranslated(t *testing.T) {
-	keys := testTemplateKeys(t)
-	releaseLocales := []string{"translate.en_US.toml", "translate.fa_IR.toml"}
-	for _, name := range releaseLocales {
-		loc := loadTranslationKeys(t, name)
-		var missing []string
-		for k := range keys {
-			if !loc[k] {
-				missing = append(missing, k)
-			}
-		}
-		if len(missing) > 0 {
-			sort.Strings(missing)
-			t.Errorf("%s: %d key(s) used by templates are missing, so the UI "+
-				"renders the raw key: %v", name, len(missing), missing)
-		}
-	}
-}
-
 // goI18nKeyRe matches the translation keys the Go layer passes around: the page
-// titles handed to html(...) and the messages handed to jsonMsg(...). They are
-// invisible to testTemplateKeys because the template only sees `.title`.
+// titles handed to html(...) and the messages handed to jsonMsg(...). 
 var goI18nKeyRe = regexp.MustCompile(`"(pages\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)"`)
 
 // testGoI18nKeys returns every pages.* key named as a string literal in the

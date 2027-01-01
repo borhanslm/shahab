@@ -8,10 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/links"
-	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 )
@@ -43,7 +41,7 @@ func NewLinksController(g *gin.RouterGroup) *LinksController {
 	return a
 }
 
-func (a *LinksController) page(c *gin.Context) { html(c, "links.html", "pages.tunnels.title", nil) }
+func (a *LinksController) page(c *gin.Context) { shell(c, "app") }
 
 // body reads the one field the page posts: a JSON document. API callers may post the
 // document itself.
@@ -174,14 +172,6 @@ func (a *LinksController) configs(c *gin.Context) {
 		return
 	}
 	made, restart, err := a.links.BuildConfigs(in.LinkId, in.Kinds, in.Prefix)
-	for _, m := range made {
-		if m.InboundId == 0 {
-			continue
-		}
-		if serr := accountService.SyncInboundAccounts(database.GetDB(), m.InboundId); serr != nil {
-			logger.Warning("syncing the accounts of a new config: ", serr)
-		}
-	}
 	if err == nil {
 		go a.links.Watch() // the running tunnels take the new ports at once
 	}

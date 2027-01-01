@@ -1,5 +1,5 @@
 // Package database provides database initialization, migration, and management utilities
-// for the vpn-ui panel using GORM — PostgreSQL is the engine (see
+// for the shahab panel using GORM — PostgreSQL is the engine (see
 // postgres.go), with SQLite retained as the migration source, the backup
 // format, and the fallback on hosts without a bundled server.
 package database
@@ -40,7 +40,7 @@ var db *gorm.DB
 //
 // It exists because of a real accident: `go test ./...` run on a production
 // host walked the legacy-database discovery list, found the LIVE panel
-// database in /opt/vpn-ui, and MOVED it to the test's temporary folder. The
+// database in /opt/shahab, and MOVED it to the test's temporary folder. The
 // panel then started on an empty database and lost every inbound, account and
 // setting until an operator restored a backup.
 //
@@ -98,6 +98,9 @@ func allModels() []any {
 		&model.ClientTemplate{},
 		&model.ShopPlan{},
 		&model.ShopOrder{},
+		// The shop website and what was ordered on it.
+		&model.StoreSite{},
+		&model.StoreOrder{},
 		// Incoming tunnel requests from peer panels, awaiting this operator's
 		// approval (the tunnel half of the node pairing handshake). Purely
 		// additive; an old binary ignores the table.
@@ -546,6 +549,20 @@ func isTableEmpty(tableName string) (bool, error) {
 	return count == 0, err
 }
 
+// Transact runs fn in a transaction, again if it lost to another write. A transaction that
+// reads first and writes later is refused at once when something else wrote in between
+// ("database is locked"), whatever busy_timeout says. Nothing of a refused one was kept,
+// so fn has to be safe to run again.
+func Transact(fn func(tx *gorm.DB) error) error {
+	for wait := 5 * time.Millisecond; ; wait *= 2 {
+		err := db.Transaction(fn)
+		if err == nil || wait > 2*time.Second || !strings.Contains(err.Error(), "database is locked") {
+			return err
+		}
+		time.Sleep(wait)
+	}
+}
+
 // sqliteDSNParams are appended to the database path when opening it.
 //
 // WAL is the entire point. Without it SQLite uses the rollback journal, where a
@@ -572,7 +589,11 @@ func isTableEmpty(tableName string) (bool, error) {
 //
 // The file format is unchanged, so DB export/import, the SQLite magic sniff, and
 // stock 3x-ui imports all keep working. Caveat: WAL does not work on network
-// filesystems, which matters only if VPNUI_DB_FOLDER points at an NFS/CIFS mount.
+// filesystems, which matters only if SHAHAB_DB_FOLDER points at an NFS/CIFS mount.
+//
+// Also not set: _txlock=immediate. Code that opens a transaction and then writes through
+// another connection inside it would wait for itself. See Transact for the writes that
+// have to survive meeting another one.
 const sqliteDSNParams = "?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=10000"
 
 // dbStats is the cheap row probe used to decide whether a database file is worth
@@ -624,7 +645,7 @@ func inspectDB(dbPath string) (stats dbStats, ok bool) {
 // or only an EMPTY one. That second case is the upgrade trap: the panel keeps its
 // DB next to its executable, so reinstalling the binary into a different
 // directory (or a deploy that moved it) makes the new binary create a fresh,
-// empty vpn-ui.db beside itself — and the operator's inbounds, clients and
+// empty shahab.db beside itself — and the operator's inbounds, clients and
 // settings appear to have vanished, with nothing in the log to say why. A
 // database that carries data is never touched; one that is present but cannot be
 // inspected is never second-guessed.
@@ -632,7 +653,7 @@ func inspectDB(dbPath string) (stats dbStats, ok bool) {
 // Best-effort: any failure just leaves a fresh DB to be created at the new path.
 func migrateLegacyDB(dbPath string) {
 	// A test binary must never move or adopt a file outside its own TempDir.
-	// The discovery list holds real install paths (/opt/vpn-ui and friends),
+	// The discovery list holds real install paths (/opt/shahab and friends),
 	// and a test run on a production host once walked it and carried the LIVE
 	// panel database away with it, leaving the panel on an empty database.
 	if IsTestBinary() {
@@ -734,7 +755,7 @@ type DatabaseStats struct {
 }
 
 // GetDatabaseStats reports what the OPEN database holds. It is exported for
-// `vpn-ui info`: a panel running on the wrong (or a brand-new) database file is
+// `shahab info`: a panel running on the wrong (or a brand-new) database file is
 // otherwise indistinguishable from a panel whose pages are broken, and the
 // operator has no way to tell the two apart from the UI.
 func GetDatabaseStats(dbPath string) DatabaseStats {
@@ -758,13 +779,13 @@ func ReportDatabase(dbPath string) {
 	if IsPostgresMode() {
 		log.Printf("database: PostgreSQL (users=%d inbounds=%d accounts=%d)", st.Users, st.Inbounds, st.Accounts)
 		if st.Inbounds == 0 {
-			log.Printf("WARNING: this PostgreSQL database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be on SQLite, check the migration lines above — a data-bearing vpn-ui.db sitting next to the binary is migrated automatically, and a failure there leaves the panel on SQLite with the file untouched.")
+			log.Printf("WARNING: this PostgreSQL database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be on SQLite, check the migration lines above — a data-bearing shahab.db sitting next to the binary is migrated automatically, and a failure there leaves the panel on SQLite with the file untouched.")
 		}
 		return
 	}
 	log.Printf("database: %s (users=%d inbounds=%d accounts=%d)", st.Path, st.Users, st.Inbounds, st.Accounts)
 	if st.Inbounds == 0 {
-		log.Printf("WARNING: this database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be here, the running binary is NOT using the old database file. Stop the panel, set VPNUI_DB_FOLDER to the directory that holds the old vpn-ui.db (or x-ui.db), and start it again before adding any new data.")
+		log.Printf("WARNING: this database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be here, the running binary is NOT using the old database file. Stop the panel, set SHAHAB_DB_FOLDER to the directory that holds the old shahab.db (or x-ui.db), and start it again before adding any new data.")
 	}
 }
 
@@ -1042,7 +1063,7 @@ func InitDB(dbPath string) error {
 
 // GetSettingValue opens the DB and returns a single `settings` value via a plain
 // read-only SELECT — NO AutoMigrate and NO seeders (unlike InitDB). This lets a
-// short-lived hook process (e.g. `vpn-ui openvpn-auth`, which runs on every login
+// short-lived hook process (e.g. `shahab openvpn-auth`, which runs on every login
 // alongside the live panel) read a setting without migrating/seeding/locking the DB
 // the panel owns. A busy timeout tolerates the panel writing concurrently; a missing
 // key yields ("", nil).

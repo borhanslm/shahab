@@ -34,8 +34,6 @@ func NewTunnelController(g *gin.RouterGroup) *TunnelController {
 }
 
 func (a *TunnelController) initRouter(g *gin.RouterGroup) {
-	g.GET("/panel/tunnels/records", requirePerm(model.PermXraySettings), a.page)
-
 	api := g.Group("/panel/api/tunnels")
 	api.Use(requirePerm(model.PermXraySettings))
 	api.GET("/list", a.list)
@@ -46,11 +44,6 @@ func (a *TunnelController) initRouter(g *gin.RouterGroup) {
 	api.POST("/:id/reveal-token", a.revealToken)
 	api.POST("/:id/regen-token", a.regenToken)
 	api.GET("/:id/guide", a.guide)
-}
-
-// page renders the BackPack tunnel dashboard.
-func (a *TunnelController) page(c *gin.Context) {
-	html(c, "tunnels.html", "pages.tunnels.title", nil)
 }
 
 // list returns every BackPack tunnel, newest first, tokens scrubbed.

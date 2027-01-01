@@ -1,4 +1,4 @@
-# Shell scripts are embedded into the panel binary via go:embed (vpn-ui.sh,
+# Shell scripts are embedded into the panel binary via go:embed (shahab.sh,
 # acme hooks) and shipped to Linux hosts: a CRLF checkout would break the
 # generated management menu, so they must always be LF.
 *.sh text eol=lf

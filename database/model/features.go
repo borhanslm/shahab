@@ -34,7 +34,7 @@ const AuditLogRetention = 5000
 type ClientTemplate struct {
 	Id         int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
 	Name       string `json:"name" form:"name" gorm:"not null;uniqueIndex;default:''"`
-	TotalGb    int64  `json:"totalGb" form:"totalGb" gorm:"default:0"` // bytes, 0 = unlimited
+	TotalGb    int64  `json:"totalGb" form:"totalGb" gorm:"default:0"`       // bytes, 0 = unlimited
 	ExpiryDays int    `json:"expiryDays" form:"expiryDays" gorm:"default:0"` // 0 = no expiry
 	LimitIp    int    `json:"limitIp" form:"limitIp" gorm:"default:0"`
 	Comment    string `json:"comment" form:"comment" gorm:"default:''"`
@@ -51,12 +51,18 @@ func (ClientTemplate) TableName() string { return "client_templates" }
 // Stars and/or via the TetraPay gateway. InboundId is the inbound a
 // delivered account is created on.
 type ShopPlan struct {
-	Id          int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Name        string `json:"name" form:"name" gorm:"not null;uniqueIndex;default:''"`
-	TotalGb     int64  `json:"totalGb" form:"totalGb" gorm:"default:0"` // bytes, 0 = unlimited
-	Days        int    `json:"days" form:"days" gorm:"default:30"`
-	PriceStars  int    `json:"priceStars" form:"priceStars" gorm:"default:0"` // 0 = not sold for Stars
-	PriceTetra  int64  `json:"priceTetra" form:"priceTetra" gorm:"default:0"` // minor unit, 0 = not sold via TetraPay
+	Id         int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+	Name       string `json:"name" form:"name" gorm:"not null;uniqueIndex;default:''"`
+	TotalGb    int64  `json:"totalGb" form:"totalGb" gorm:"default:0"` // bytes, 0 = unlimited
+	Days       int    `json:"days" form:"days" gorm:"default:30"`
+	PriceStars int    `json:"priceStars" form:"priceStars" gorm:"default:0"`  // 0 = not sold for Stars
+	PriceTetra int64  `json:"priceTetra" form:"priceTetra" gorm:"default:0"`  // minor unit, 0 = not sold via TetraPay
+	PriceToman int64  `json:"priceToman" form:"priceToman" gorm:"default:-1"` // on the shop website; -1 = not sold there, 0 = free
+	LimitIp    int    `json:"limitIp" form:"limitIp" gorm:"default:0"`
+	Badge      string `json:"badge" form:"badge" gorm:"default:''"` // a word shown on the plan, e.g. "best seller"
+	// Which inbounds the buyer gets: a comma list, or InboundId alone (plans made
+	// before the list existed), or every inbound when neither is set.
+	InboundIds  string `json:"inboundIds" form:"inboundIds" gorm:"default:''"`
 	InboundId   int    `json:"inboundId" form:"inboundId" gorm:"default:0"`
 	Enable      bool   `json:"enable" form:"enable" gorm:"default:true"`
 	Description string `json:"description" form:"description" gorm:"type:text;default:''"`

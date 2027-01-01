@@ -54,7 +54,7 @@ func (a *IndexController) index(c *gin.Context) {
 		c.Redirect(http.StatusTemporaryRedirect, "panel/")
 		return
 	}
-	html(c, "login.html", "pages.login.title", nil)
+	shell(c, "login")
 }
 
 // login handles user authentication and session creation.

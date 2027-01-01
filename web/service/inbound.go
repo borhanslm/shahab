@@ -1,4 +1,4 @@
-// Package service provides business logic services for the vpn-ui web panel,
+// Package service provides business logic services for the shahab web panel,
 // including inbound/outbound management, user administration, settings, and Xray integration.
 package service
 
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -4909,6 +4910,17 @@ func (s *InboundService) DelClientIPs(tx *gorm.DB, email string) error {
 	return tx.Where("client_email = ?", email).Delete(model.InboundClientIps{}).Error
 }
 
+// homeInbound is an inbound that serves the account behind a counter row. The one the
+// row names is where the account was first made, which may be none (made on the Users
+// page or by a sale), gone, or no longer serving it; then any that does will do.
+func (s *InboundService) homeInbound(t *xray.ClientTraffic) (*model.Inbound, error) {
+	ids, err := (&AccountService{}).InboundIdsForEmail(t.Email)
+	if err != nil || len(ids) == 0 || slices.Contains(ids, t.InboundId) {
+		return s.GetInbound(t.InboundId)
+	}
+	return s.GetInbound(ids[0])
+}
+
 func (s *InboundService) GetClientInboundByTrafficID(trafficId int) (traffic *xray.ClientTraffic, inbound *model.Inbound, err error) {
 	db := database.GetDB()
 	var traffics []*xray.ClientTraffic
@@ -4918,7 +4930,7 @@ func (s *InboundService) GetClientInboundByTrafficID(trafficId int) (traffic *xr
 		return nil, nil, err
 	}
 	if len(traffics) > 0 {
-		inbound, err = s.GetInbound(traffics[0].InboundId)
+		inbound, err = s.homeInbound(traffics[0])
 		return traffics[0], inbound, err
 	}
 	return nil, nil, nil
@@ -4933,7 +4945,7 @@ func (s *InboundService) GetClientInboundByEmail(email string) (traffic *xray.Cl
 		return nil, nil, err
 	}
 	if len(traffics) > 0 {
-		inbound, err = s.GetInbound(traffics[0].InboundId)
+		inbound, err = s.homeInbound(traffics[0])
 		return traffics[0], inbound, err
 	}
 	return nil, nil, nil
@@ -6210,7 +6222,7 @@ func (s *InboundService) MigrateDB() {
 	// clients and onto the inbound itself. It also runs on every start (from
 	// GenerateAllConfigs, which is where a plain binary upgrade gets it), so this is
 	// specifically for a database that arrives ALREADY OLD: a restored backup, an
-	// imported foreign DB, or `vpn-ui migrate`. Nothing between here and the first
+	// imported foreign DB, or `shahab migrate`. Nothing between here and the first
 	// GenerateAllConfigs would otherwise lift it, and an mtproto reader is tolerant of
 	// the old shape but a WRITER through the panel's form is not: it would post back what
 	// it read. Idempotent and cheap, like every other pass here.

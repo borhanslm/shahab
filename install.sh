@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VPN-UI — one-line installer / updater for a server.
+# Shahab — one-line installer / updater for a server.
 #
 #   curl -fsSL https://raw.githubusercontent.com/borhanslm/shahab/main/install.sh | sudo bash
 #
@@ -16,22 +16,22 @@
 # (deploy.sh re-execs itself through sudo, which needs a readable script).
 #
 # Environment (all optional, read by deploy.sh):
-#   VPNUI_REPO=borhanslm/shahab   repository to install from (default)
-#   VPNUI_REF=main            git ref to install from (branch or tag)
+#   SHAHAB_REPO=borhanslm/shahab   repository to install from (default)
+#   SHAHAB_REF=main            git ref to install from (branch or tag)
 #   PANEL_TLS=http|selfsign|letsencrypt   panel transport on a FRESH install
 #   DEPLOY_DOMAIN / DEPLOY_EMAIL / DEPLOY_CF_TOKEN   Let's Encrypt details
-#   IMPORT_DB=/root/backup.db move an existing 3x-ui/vpn-ui database in
+#   IMPORT_DB=/root/backup.db move an existing UniQue/3x-ui database in
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/borhanslm/shahab/main/install.sh | sudo bash
 #   ... | sudo bash 2.8.6      # pin a release (installs v2.8.6)
 #   ... | sudo bash 2.8.4      # pin an older release (installs v2.8.4)
 #   sudo ./install.sh                    # from a checkout, latest release
-#   VPNUI_REF=v2.9.7 sudo ./install.sh   # pin a git ref instead
+#   SHAHAB_REF=v2.9.7 sudo ./install.sh   # pin a git ref instead
 set -euo pipefail
 
-REPO="${VPNUI_REPO:-borhanslm/shahab}"
-REF="${VPNUI_REF:-main}"
+REPO="${SHAHAB_REPO:-borhanslm/shahab}"
+REF="${SHAHAB_REF:-main}"
 BASE="https://raw.githubusercontent.com/$REPO/$REF"
 
 say()  { printf '%s\n' "$*" >&2; }
@@ -56,7 +56,7 @@ work="$(mktemp -d)"
 # accumulates stale installers nobody re-checks.
 trap 'rm -rf "$work"' EXIT INT TERM
 
-say "[VPN-UI] fetching the installer ($REPO@$REF)"
+say "[Shahab] fetching the installer ($REPO@$REF)"
 get "$BASE/deploy.sh" > "$work/deploy.sh" || die "could not download $BASE/deploy.sh"
 # A truncated download or a captive-portal HTML page must not be executed as
 # root: require a bash script of a plausible size before bash ever sees it.
@@ -65,7 +65,7 @@ head -c 4096 "$work/deploy.sh" | grep -q '^#!' || die "downloaded installer is n
 bash -n "$work/deploy.sh" || die "downloaded installer failed its own syntax check"
 
 chmod +x "$work/deploy.sh"
-say "[VPN-UI] handing over to deploy.sh"
+say "[Shahab] handing over to deploy.sh"
 # NOT exec: the trap above has to survive long enough to remove the copy. The
 # exit status is deploy.sh's, so a failed install still fails this command and a
 # `curl | sudo bash` caller can see it.

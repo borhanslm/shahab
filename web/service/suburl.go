@@ -20,6 +20,17 @@ import (
 // Port 0 means the subscription server's own.
 var SubShareHost func() (host string, port int)
 
+// SharedFile is a config handed over as a file: OpenVPN, WireGuard and the like.
+type SharedFile struct {
+	Label string `json:"label"`
+	Name  string `json:"name"`
+	Data  string `json:"data"`
+}
+
+// ShareLinks gives the configs behind a subscription. The package that writes them
+// sets it, since it is built on top of this one.
+var ShareLinks func(subId, host string) ([]string, []SharedFile)
+
 var publicIPv4 struct {
 	sync.Mutex
 	ip      string
@@ -117,4 +128,15 @@ func subLink(configured, base, path, subId string) string {
 		return strings.TrimSuffix(configured, "/") + "/" + subId
 	}
 	return base + "/" + strings.Trim(path, "/") + "/" + subId
+}
+
+// SubURL is the whole address of one subscription, or "" when they are switched off.
+func (s *SettingService) SubURL(requestHost, subId string) string {
+	on, err := s.GetSubEnable()
+	if err != nil || !on || subId == "" {
+		return ""
+	}
+	configured, _ := s.GetSubURI()
+	path, _ := s.GetSubPath()
+	return subLink(configured, s.SubBase(requestHost), path, subId)
 }

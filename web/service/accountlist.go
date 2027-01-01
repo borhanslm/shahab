@@ -215,6 +215,9 @@ const (
 	AccountSortOnline   = "online"
 	AccountSortEnabled  = "enable"
 	AccountSortDisabled = "disable"
+	AccountSortExpiry   = "expiry" // the next to run out first
+	AccountSortUsage    = "usage"
+	AccountSortName     = "name"
 )
 
 // ListAccounts returns the accounts the caller may see, filtered and paged.
@@ -421,7 +424,7 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 func sortAccountRows(rows []AccountRow, createdAt map[int]int64, online map[string]bool, sortKey string) string {
 	switch sortKey {
 	case AccountSortNewest, AccountSortOldest, AccountSortOnline,
-		AccountSortEnabled, AccountSortDisabled:
+		AccountSortEnabled, AccountSortDisabled, AccountSortExpiry, AccountSortUsage, AccountSortName:
 	default:
 		sortKey = AccountSortNewest
 	}
@@ -436,6 +439,24 @@ func sortAccountRows(rows []AccountRow, createdAt map[int]int64, online map[stri
 				return createdAt[a.Id] < createdAt[b.Id]
 			}
 			return a.Id < b.Id
+		case AccountSortExpiry:
+			// A deadline that has not started, or none at all, is further away than
+			// any date.
+			ae, be := a.ExpiryTime, b.ExpiryTime
+			if (ae > 0) != (be > 0) {
+				return ae > 0
+			}
+			if ae > 0 && ae != be {
+				return ae < be
+			}
+			return accountKey(a.Email) < accountKey(b.Email)
+		case AccountSortUsage:
+			if a.Up+a.Down != b.Up+b.Down {
+				return a.Up+a.Down > b.Up+b.Down
+			}
+			return accountKey(a.Email) < accountKey(b.Email)
+		case AccountSortName:
+			return accountKey(a.Email) < accountKey(b.Email)
 		case AccountSortOnline:
 			// Connected right now first. Not a health question: an account can be
 			// online AND nearly out of data, and this ordering answers only the

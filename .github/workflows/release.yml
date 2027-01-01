@@ -5,7 +5,7 @@ name: Release
 #
 # deploy.sh and the panel's own in-app updater detect the host CPU and download
 # the matching asset by NAME from
-#   https://github.com/borhanslm/shahab/releases/latest/download/vpn-ui-<arch>
+#   https://github.com/borhanslm/shahab/releases/latest/download/shahab-<arch>
 # (amd64, arm64, arm, riscv64, ppc64le, s390x), so the files uploaded here must
 # keep exactly those names. Cut a release by tagging:
 #
@@ -191,7 +191,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          echo "VPNUI_REPO=$REPOSITORY" >> "$GITHUB_ENV"
+          echo "SHAHAB_REPO=$REPOSITORY" >> "$GITHUB_ENV"
           echo "::notice::the in-panel updater will fetch releases from $REPOSITORY"
 
       - name: Set up Go
@@ -290,11 +290,11 @@ jobs:
           FILE_TOKEN: ${{ matrix.file_token }}
         run: |
           set -euo pipefail
-          test -x "build/out/vpn-ui-$ARCH"
+          test -x "build/out/shahab-$ARCH"
           # ELF magic catches an HTML error page; the machine token makes sure
           # the cross build really emitted THIS leg's architecture.
-          file "build/out/vpn-ui-$ARCH" | grep -q ELF
-          file "build/out/vpn-ui-$ARCH" | grep -q "$FILE_TOKEN"
+          file "build/out/shahab-$ARCH" | grep -q ELF
+          file "build/out/shahab-$ARCH" | grep -q "$FILE_TOKEN"
           ls -lh build/out/
 
           if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
@@ -351,11 +351,11 @@ jobs:
             || true
           # The digest deploy.sh and the in-panel updater check the download against.
           # Uploaded first: a binary must never be visible without it.
-          ( cd build/out && sha256sum "vpn-ui-$ARCH" > "vpn-ui-$ARCH.sha256" )
-          gh release upload "$tag" "build/out/vpn-ui-$ARCH.sha256" --clobber
-          gh release upload "$tag" "build/out/vpn-ui-$ARCH" --clobber
-          gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx "vpn-ui-$ARCH" \
-            || { echo "::error::release $tag does not carry vpn-ui-$ARCH after upload"; exit 1; }
+          ( cd build/out && sha256sum "shahab-$ARCH" > "shahab-$ARCH.sha256" )
+          gh release upload "$tag" "build/out/shahab-$ARCH.sha256" --clobber
+          gh release upload "$tag" "build/out/shahab-$ARCH" --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx "shahab-$ARCH" \
+            || { echo "::error::release $tag does not carry shahab-$ARCH after upload"; exit 1; }
 
           # The API is the authority on "latest", and the write is spelled out
           # here because the CLI's --latest flag is recent: a release that is
@@ -396,5 +396,5 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: vpn-ui-${{ matrix.arch }}
-          path: build/out/vpn-ui-${{ matrix.arch }}
+          name: shahab-${{ matrix.arch }}
+          path: build/out/shahab-${{ matrix.arch }}

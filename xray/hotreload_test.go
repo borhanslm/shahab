@@ -132,8 +132,8 @@ func TestHotReloadKeepsConnectionsAlive(t *testing.T) {
 	}
 	logger.InitLogger(logging.INFO)
 	dir := t.TempDir()
-	t.Setenv("VPNUI_BIN_FOLDER", dir)
-	t.Setenv("VPNUI_LOG_FOLDER", dir)
+	t.Setenv("SHAHAB_BIN_FOLDER", dir)
+	t.Setenv("SHAHAB_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, filepath.Join(dir, GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}

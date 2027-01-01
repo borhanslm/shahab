@@ -73,7 +73,7 @@ func assertProbeRows(t *testing.T, gdb *gorm.DB) {
 // count verification, value fidelity.
 func TestCopyAllTablesBetweenSQLiteDatabases(t *testing.T) {
 	dirA := t.TempDir()
-	pathA := filepath.Join(dirA, "vpn-ui.db")
+	pathA := filepath.Join(dirA, "shahab.db")
 	if err := InitDB(pathA); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestCopyAllTablesBetweenSQLiteDatabases(t *testing.T) {
 // engine that is checkpoint + file copy.
 func TestExportSQLiteSnapshotRoundTrip(t *testing.T) {
 	dirA := t.TempDir()
-	pathA := filepath.Join(dirA, "vpn-ui.db")
+	pathA := filepath.Join(dirA, "shahab.db")
 	if err := InitDB(pathA); err != nil {
 		t.Fatal(err)
 	}
@@ -128,18 +128,18 @@ func TestExportSQLiteSnapshotRoundTrip(t *testing.T) {
 }
 
 // TestCopySQLiteToPostgresIfAvailable is the real migration proof. It is
-// gated on VPNUI_TEST_PG_DSN because CI has no PostgreSQL service; run it
+// gated on SHAHAB_TEST_PG_DSN because CI has no PostgreSQL service; run it
 // manually against any throwaway server:
 //
-//	VPNUI_TEST_PG_DSN='host=/tmp/pgsock user=postgres dbname=paneltest sslmode=disable' \
+//	SHAHAB_TEST_PG_DSN='host=/tmp/pgsock user=postgres dbname=paneltest sslmode=disable' \
 //	  go test ./database/ -run TestCopySQLiteToPostgresIfAvailable -v
 func TestCopySQLiteToPostgresIfAvailable(t *testing.T) {
-	dsn := os.Getenv("VPNUI_TEST_PG_DSN")
+	dsn := os.Getenv("SHAHAB_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("VPNUI_TEST_PG_DSN not set; skipping the live PostgreSQL migration test")
+		t.Skip("SHAHAB_TEST_PG_DSN not set; skipping the live PostgreSQL migration test")
 	}
 	dirA := t.TempDir()
-	pathA := filepath.Join(dirA, "vpn-ui.db")
+	pathA := filepath.Join(dirA, "shahab.db")
 	if err := InitDB(pathA); err != nil {
 		t.Fatal(err)
 	}

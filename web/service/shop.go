@@ -32,29 +32,6 @@ const (
 // is being delivered.
 var ErrShopInProgress = errors.New("this payment is already being delivered")
 
-// shopGrant works out what the account holds after buying a plan, from what it
-// holds now. Nothing already paid for is lost: days are added to the days left,
-// and the traffic is added to the traffic left. Usage counters are never reset,
-// so the quota is expressed on top of what was used.
-func shopGrant(plan *model.ShopPlan, now time.Time, total, used, expiry int64) (newTotal, newExpiry int64) {
-	nowMs := now.UnixMilli()
-	active := expiry == 0 || expiry > nowMs
-	from := now
-	if expiry > nowMs {
-		from = time.UnixMilli(expiry)
-	}
-	newExpiry = from.AddDate(0, 0, plan.Days).UnixMilli()
-
-	if plan.TotalGb <= 0 {
-		return 0, newExpiry
-	}
-	base := used
-	if active && total > used {
-		base = total
-	}
-	return base + plan.TotalGb, newExpiry
-}
-
 // ShopDeliver creates the account a paid plan promises, or renews the one the
 // buyer already has on it, and returns the account's email.
 func ShopDeliver(planId int, tgUserId int64) (string, error) {
@@ -65,36 +42,10 @@ func ShopDeliver(planId int, tgUserId int64) (string, error) {
 	if !plan.Enable {
 		return "", errors.New("plan is disabled")
 	}
-	inbounds := &InboundService{}
 	email := fmt.Sprintf("tg%d_p%d@shop", tgUserId, plan.Id)
-
-	// A new account starts from nothing. Its subscription id is minted here
-	// because the node api path it goes through leaves it empty, and the link the
-	// buyer is sent is built from it.
-	total, expiry := shopGrant(plan, time.Now(), 0, 0, time.Now().UnixMilli())
-	subId := presetRandomID(16)
-	if traffic, client, lookupErr := inbounds.GetClientByEmail(email); lookupErr == nil && client != nil {
-		var used int64
-		if traffic != nil {
-			used = traffic.Up + traffic.Down
-		}
-		total, expiry = shopGrant(plan, time.Now(), client.TotalGB, used, client.ExpiryTime)
-		if client.SubID != "" {
-			subId = client.SubID // the link the customer already holds keeps working
-		}
-	}
-	enable := true
-	if _, err = inbounds.NodeAddClient(NodeClientCreate{
-		InboundId:  plan.InboundId,
-		Email:      email,
-		TotalGb:    total,
-		ExpiryTime: expiry,
-		Enable:     &enable,
-		Plan:       NodeClientPlan{SubId: subId, TgId: tgUserId},
-	}); err != nil {
-		return "", err
-	}
-	return email, nil
+	_, err = sell(sale{Email: email, SubId: presetRandomID(16), TotalGb: plan.TotalGb, Days: plan.Days, LimitIp: plan.LimitIp,
+		Inbounds: planInbounds(plan), TgId: tgUserId, FromNow: true})
+	return email, err
 }
 
 // shopClaim moves one order into delivery. Only one caller can win it, which is
@@ -162,7 +113,7 @@ func TetraPayCreateInvoice(plan *model.ShopPlan, tgUserId int64) (string, error)
 	if base == "" || key == "" {
 		return "", errors.New("TetraPay gateway is not configured (Settings)")
 	}
-	orderRef := fmt.Sprintf("uqui-%d-%d-%d", plan.Id, tgUserId, time.Now().Unix())
+	orderRef := fmt.Sprintf("shahab-%d-%d-%d", plan.Id, tgUserId, time.Now().Unix())
 	payload, _ := json.Marshal(map[string]any{
 		"amount": plan.PriceTetra, "description": plan.Name, "orderId": orderRef,
 		"metadata": map[string]any{"planId": plan.Id, "tgUserId": tgUserId},

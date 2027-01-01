@@ -7,7 +7,7 @@ package database
 // PostgreSQL refuses to run as root, and the panel normally runs as root, so
 // the whole server lifecycle (initdb, pg_ctl, and through pg_ctl the
 // postmaster itself) runs under a dedicated unprivileged system user,
-// `vpnui`, via setuid credentials. The panel (root) creates and owns the
+// `shahab`, via setuid credentials. The panel (root) creates and owns the
 // directories, hands them to that user, and talks to the server over a Unix
 // socket in a 0700 directory — no TCP listener, no password, nothing for a
 // firewall or a port scan to find.
@@ -154,7 +154,7 @@ func verifyPanelDatabase(dbPath string) error {
 // ensureAppDatabase creates the panel's database inside the bundled server
 // when it does not exist yet. initdb only ever creates the maintenance
 // database ("postgres"), so without this the panel's first connection to
-// its own database fails with "database \"vpnui\" does not exist" on EVERY
+// its own database fails with "database \"shahab\" does not exist" on EVERY
 // install — fresh or migrated. Idempotent (probed first), so it also heals
 // a data directory whose previous boot died between server start and
 // database creation.

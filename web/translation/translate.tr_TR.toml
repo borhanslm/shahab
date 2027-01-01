@@ -136,8 +136,8 @@
 
 [pages.index]
 "donate" = "Bağış"
-"donateTitle" = "VPN-UI'ye destek ol"
-"donateIntro" = "VPN-UI işinize yarıyorsa, bu adreslerden herhangi birine yapacağınız bağış bakımına katkı sağlar."
+"donateTitle" = "Shahab'ye destek ol"
+"donateIntro" = "Shahab işinize yarıyorsa, bu adreslerden herhangi birine yapacağınız bağış bakımına katkı sağlar."
 "restore" = "Geri yükle"
 "systemStatus" = "Sistem durumu"
 "cpu" = "İşlemci"
@@ -200,7 +200,7 @@
 "exportDatabase" = "Yedekle"
 "exportDatabaseDesc" = "Mevcut veritabanınızın yedeğini içeren bir .db dosyasını cihazınıza indirmek için tıklayın."
 "backupNameTitle" = "Yedek dosya adı"
-"backupNameDesc" = "İndirilen dosyanın adının nelerden oluşacağını seçin. Hiçbiri işaretli değilse dosya vpn-ui.db olarak kaydedilir."
+"backupNameDesc" = "İndirilen dosyanın adının nelerden oluşacağını seçin. Hiçbiri işaretli değilse dosya shahab.db olarak kaydedilir."
 "backupNamePanel" = "Panel adı"
 "backupNameDomain" = "Alan adı"
 "backupNameDate" = "Tarih"
@@ -1048,7 +1048,7 @@
 "report" = "🕰 Planlanmış Raporlar: {{ .RunTime }}\r\n"
 "datetime" = "⏰ Tarih&Zaman: {{ .DateTime }}\r\n"
 "hostname" = "💻 Sunucu: {{ .Hostname }}\r\n"
-"version" = "🚀 VPN-UI Sürümü: {{ .Version }}\r\n"
+"version" = "🚀 Shahab Sürümü: {{ .Version }}\r\n"
 "xrayVersion" = "📡 Xray Sürümü: {{ .XrayVersion }}\r\n"
 "ipv6" = "🌐 IPv6: {{ .IPv6 }}\r\n"
 "ipv4" = "🌐 IPv4: {{ .IPv4 }}\r\n"

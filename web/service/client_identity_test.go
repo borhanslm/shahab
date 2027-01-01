@@ -2,10 +2,6 @@ package service
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -81,115 +77,6 @@ func TestClientIdentityReadsTheKeyedField(t *testing.T) {
 			t.Errorf("clientIdentity(%q) = %q, want %q", protocol, got, want)
 		}
 	}
-}
-
-// The browser computes the SAME identity independently, in
-// web/assets/js/model/inbound.js. A disagreement between the two is invisible until
-// an operator tries to edit a client, so it is checked here rather than left to a
-// bug report. This parses the shipped JS instead of restating it: a copy would drift
-// exactly like the ones it replaced.
-func TestClientIdentityMatchesTheBrowser(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "assets", "js", "model", "inbound.js"))
-	if err != nil {
-		t.Fatalf("read inbound.js: %v", err)
-	}
-	js := string(src)
-
-	protocols := parseJsProtocols(t, js)
-	browser := parseJsClientIdentity(t, js, protocols)
-
-	// Every protocol the JS names must resolve the same way in Go...
-	for protocol, field := range browser {
-		if got := clientIdentityKey(model.Protocol(protocol)); got != field {
-			t.Errorf("protocol %q: browser keys on %q, clientIdentityKey says %q", protocol, field, got)
-		}
-	}
-	// ...and, the other way round, no protocol Go treats specially may be missing
-	// from the JS switch, which would silently fall through to its `default: id`.
-	for _, protocol := range []model.Protocol{
-		model.Trojan, model.L2TP, model.PPTP, model.OPENVPN,
-		model.OPENCONNECT, model.SSTP, model.IKEV2,
-		model.Shadowsocks, model.Hysteria,
-	} {
-		if _, ok := browser[string(protocol)]; !ok {
-			t.Errorf("protocol %q keys on %q in Go but is absent from getClientIdentity() in inbound.js",
-				protocol, clientIdentityKey(protocol))
-		}
-	}
-}
-
-// parseJsProtocols reads `const Protocols = { VMESS: 'vmess', ... }` into
-// name -> value ("VMESS" -> "vmess").
-func parseJsProtocols(t *testing.T, js string) map[string]string {
-	t.Helper()
-	block := jsBlockAfter(t, js, "const Protocols = {")
-	out := map[string]string{}
-	for _, m := range regexp.MustCompile(`(\w+)\s*:\s*'([^']+)'`).FindAllStringSubmatch(block, -1) {
-		out[m[1]] = m[2]
-	}
-	if len(out) == 0 {
-		t.Fatal("parsed no entries out of the Protocols map")
-	}
-	return out
-}
-
-// parseJsClientIdentity reads the getClientIdentity() switch into
-// protocol value -> client field ("ikev2" -> "password"). Fallthrough case labels
-// accumulate until the return that closes them.
-func parseJsClientIdentity(t *testing.T, js string, protocols map[string]string) map[string]string {
-	t.Helper()
-	body := jsBlockAfter(t, js, "function getClientIdentity(protocol, client) {")
-	caseRe := regexp.MustCompile(`^case Protocols\.(\w+):`)
-	returnRe := regexp.MustCompile(`^return client\.(\w+);`)
-
-	out := map[string]string{}
-	var pending []string
-	for _, line := range strings.Split(body, "\n") {
-		line = strings.TrimSpace(line)
-		if m := caseRe.FindStringSubmatch(line); m != nil {
-			value, ok := protocols[m[1]]
-			if !ok {
-				t.Fatalf("getClientIdentity names Protocols.%s, which the Protocols map does not define", m[1])
-			}
-			pending = append(pending, value)
-			continue
-		}
-		if m := returnRe.FindStringSubmatch(line); m != nil {
-			for _, protocol := range pending {
-				out[protocol] = m[1]
-			}
-			pending = nil
-		}
-	}
-	if len(out) == 0 {
-		t.Fatal("parsed no cases out of getClientIdentity()")
-	}
-	return out
-}
-
-// jsBlockAfter returns the brace-balanced text following marker (which must end in
-// the opening brace), so the regexes above cannot wander into neighbouring code.
-func jsBlockAfter(t *testing.T, js, marker string) string {
-	t.Helper()
-	start := strings.Index(js, marker)
-	if start < 0 {
-		t.Fatalf("inbound.js no longer contains %q", marker)
-	}
-	rest := js[start+len(marker)-1:] // keep the opening brace
-	depth := 0
-	for i, r := range rest {
-		switch r {
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				return rest[1:i]
-			}
-		}
-	}
-	t.Fatalf("unbalanced braces after %q", marker)
-	return ""
 }
 
 // identityClient builds a client carrying BOTH an id and a password, the shape the

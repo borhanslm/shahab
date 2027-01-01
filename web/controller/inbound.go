@@ -47,6 +47,8 @@ type InboundController struct {
 func NewInboundController(g *gin.RouterGroup) *InboundController {
 	a := &InboundController{}
 	a.initRouter(g)
+	// A sale changes accounts without a request to one of the routes here.
+	service.AccountsChanged = func(ids []int) { a.reconcileForInbounds(ids, true) }
 	return a
 }
 
@@ -155,6 +157,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/resetAllClientTraffics/:id", requirePerm(model.PermBulkOperation), owns, a.resetAllClientTraffics)
 	g.POST("/delDepletedClients/:id", requirePerm(model.PermDeleteClient), owns, a.delDepletedClients)
 	g.POST("/import", requirePerm(model.PermCreateInbound), a.importInbound)
+	g.GET("/clientLinks/:email", read, ownsClient, a.clientLinks)
 	g.POST("/onlines", read, a.onlines)
 	g.POST("/onlineMemberships", read, a.onlineMemberships)
 	g.POST("/lastOnline", read, a.lastOnline)
@@ -3548,7 +3551,7 @@ func distinctInboundIds(targets []service.BulkClientTarget) []int {
 //     existed in settings.clients and on no page that lists accounts.
 //   - the DELETE paths. A deleted account kept its account row and every
 //     membership: the tables drifted from the data plane, InboundIdsForEmail
-//     reported inbounds the account was no longer on, and `vpn-ui revert-accounts`
+//     reported inbounds the account was no longer on, and `shahab revert-accounts`
 //     was blocked forever by a phantom multi-membership account that no longer
 //     existed anywhere in settings. Found on a live panel.
 //   - creating an inbound. The inbound form carries its first client inline, so a

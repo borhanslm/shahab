@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# build.sh — build the complete, self-contained vpn-ui binary. Run it, that's it.
+# build.sh — build the complete, self-contained shahab binary. Run it, that's it.
 #
 #   ./build.sh            the full build, exactly as before
 #   ./build.sh --help     every switch, with what it skips and what that costs
 #
 # The Xray core is pinned as a git submodule (third_party/Xray-core, at a fixed
 # commit). On every run it syncs that submodule, builds the Xray core from it, and
-# fetches the latest geo files — then compiles build/out/vpn-ui-<arch> with everything
+# fetches the latest geo files — then compiles build/out/shahab-<arch> with everything
 # baked in via go:embed. warpcli.sh is committed project source
 # (web/service/warpcli.sh) and embedded directly. The static VPN daemon bundle is
 # pinned + slow to build, so it is reused when already present.
@@ -23,7 +23,7 @@ cd "$REPO_ROOT"
 
 usage() {
     cat <<'EOF'
-vpn-ui build: compiles build/out/vpn-ui-<arch> with the Xray core, the geo data
+shahab build: compiles build/out/shahab-<arch> with the Xray core, the geo data
 files and the static VPN daemon bundle baked in.
 
 Usage: ./build.sh [options]          # no options = the full build
@@ -175,7 +175,7 @@ do_run() {
 }
 
 hr
-step "vpn-ui build ${_CD:-}(${ARCH})${_CR:-}"
+step "shahab build ${_CD:-}(${ARCH})${_CR:-}"
 hr
 if (( DRY_RUN )); then info "dry run: nothing is fetched, built or written"; fi
 
@@ -360,10 +360,10 @@ fi
 # management menu and break `set -euo pipefail` on Linux. .gitattributes
 # pins *.sh to LF; this guard strips any stray CR before compiling.
 OUT_DIR="$REPO_ROOT/build/out"
-OUT_BIN="$OUT_DIR/vpn-ui-$ARCH"
-step "compiling vpn-ui"
+OUT_BIN="$OUT_DIR/shahab-$ARCH"
+step "compiling shahab"
 if (( DRY_RUN )); then
-    info "would run: normalize *.sh (strip CR), then CGO_ENABLED=1 GOARCH=$ARCH go build -o build/out/vpn-ui-$ARCH main.go"
+    info "would run: normalize *.sh (strip CR), then CGO_ENABLED=1 GOARCH=$ARCH go build -o build/out/shahab-$ARCH main.go"
     hr
     ok "dry run: nothing was built"
     hr
@@ -382,13 +382,13 @@ mkdir -p "$OUT_DIR"
 # the remote that actually publishes these releases; fall back to the upstream
 # name when the remote is not configured (e.g. a local-only build).
 #
-# VPNUI_REPO overrides the derivation. The release workflow sets it to
+# SHAHAB_REPO overrides the derivation. The release workflow sets it to
 # github.repository, because the derivation reads the "origin" remote — and
 # "origin" is whatever the CLONE was pointed at, which in this project is NOT
 # always the repository that publishes the release. A binary stamped with the
 # wrong repo downloads its updates from the wrong place.
 UPSTREAM_REPO="borhanslm/shahab"
-STAMP_REPO="${VPNUI_REPO:-}"
+STAMP_REPO="${SHAHAB_REPO:-}"
 if [[ -z "$STAMP_REPO" ]]; then
     # Derive owner/name from the origin remote: strip the scheme+host prefixes
     # (https://github.com/  or  git@github.com:) and the trailing .git. Two plain
@@ -464,6 +464,6 @@ if [[ "$ARCH" == "amd64" ]]; then
 fi
 
 hr
-ok "done: ${_CB:-}$(ls -lh "$OUT_BIN" | awk '{print $5}')${_CR:-} -> ${_CB:-}build/out/vpn-ui-${ARCH}${_CR:-}"
-info "run it:  ./build/out/vpn-ui-${ARCH}"
+ok "done: ${_CB:-}$(ls -lh "$OUT_BIN" | awk '{print $5}')${_CR:-} -> ${_CB:-}build/out/shahab-${ARCH}${_CR:-}"
+info "run it:  ./build/out/shahab-${ARCH}"
 hr

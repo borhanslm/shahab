@@ -11,7 +11,7 @@ package database
 //     pgbundle and build/postgres/build.sh), extracted next to the database
 //     file and supervised by the panel: initdb on first use, pg_ctl start,
 //     socket-only networking. An external server can be pointed at instead
-//     with VPNUI_DB_DSN (or DATABASE_URL) and is then used as-is.
+//     with SHAHAB_DB_DSN (or DATABASE_URL) and is then used as-is.
 //   - ExportSQLiteSnapshot / BeginPostgresImport are the two primitives the
 //     backup, import and update paths build on. The snapshot FORMAT stays a
 //     .db SQLite file forever, so every existing backup, the encrypted
@@ -67,13 +67,13 @@ var (
 )
 
 const (
-	pgSuperUser        = "vpnui"
-	pgDBName           = "vpnui"
+	pgSuperUser        = "shahab"
+	pgDBName           = "shahab"
 	pgDataDirName      = "postgres-data"
 	pgRunDirName       = "postgres-run"
 	pgBinDirName       = "postgres-bin"
 	pgImportMarkerName = "postgres.import"
-	pgConfMarker       = "# vpn-ui managed settings"
+	pgConfMarker       = "# shahab managed settings"
 )
 
 // bundledPostgresServer is the panel-supervised server's state. The platform
@@ -139,11 +139,11 @@ func bundledPostgresDSN(dbPath string) string {
 }
 
 // externalPostgresDSN returns the operator-supplied PostgreSQL DSN, if any.
-// VPNUI_DB_DSN is the panel's own knob; XUI_DB_DSN is honoured for the old
+// SHAHAB_DB_DSN is the panel's own knob; XUI_DB_DSN is honoured for the old
 // installs that already use that prefix, DATABASE_URL is the 12-factor
 // convention every PaaS sets.
 func externalPostgresDSN() string {
-	for _, key := range []string{"VPNUI_DB_DSN", "XUI_DB_DSN", "DATABASE_URL"} {
+	for _, key := range []string{"SHAHAB_DB_DSN", "XUI_DB_DSN", "DATABASE_URL"} {
 		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 			return v
 		}
@@ -179,7 +179,7 @@ func hookPostgresDSN(dbPath string) (string, bool) {
 //     failures land here so a bad night can never brick the panel.
 //   - (false, err): hard failure — the caller must abort InitDB rather than
 //     silently serving a different store. Reserved for explicit intent:
-//     VPNUI_DB_DRIVER=postgres, an operator-supplied DSN that does not
+//     SHAHAB_DB_DRIVER=postgres, an operator-supplied DSN that does not
 //     answer, and a pending postgres.import marker whose load failed.
 func openConfiguredDatabase(dbPath string) (bool, error) {
 	// Tests must never touch a real server (or a real data dir): the suite
@@ -187,7 +187,7 @@ func openConfiguredDatabase(dbPath string) (bool, error) {
 	if IsTestBinary() {
 		return false, nil
 	}
-	forced := strings.ToLower(strings.TrimSpace(os.Getenv("VPNUI_DB_DRIVER")))
+	forced := strings.ToLower(strings.TrimSpace(os.Getenv("SHAHAB_DB_DRIVER")))
 	if forced == "sqlite" {
 		return false, nil
 	}
@@ -198,7 +198,7 @@ func openConfiguredDatabase(dbPath string) (bool, error) {
 		extracted := pgbundle.ExtractedOK(pgBinDir(dbPath))
 		if !pgbundle.HasPostgres() && !extracted {
 			if forced == "postgres" {
-				return false, fmt.Errorf("VPNUI_DB_DRIVER=postgres but this build carries no bundled PostgreSQL for its architecture (and none is extracted on disk)")
+				return false, fmt.Errorf("SHAHAB_DB_DRIVER=postgres but this build carries no bundled PostgreSQL for its architecture (and none is extracted on disk)")
 			}
 			log.Printf("database: no bundled PostgreSQL in this build; staying on SQLite")
 			return false, nil
@@ -229,7 +229,7 @@ func openConfiguredDatabase(dbPath string) (bool, error) {
 
 	marker := fileExists(pgImportMarker(dbPath))
 	if marker {
-		// An explicit import (panel DB import, `vpn-ui db-import`, a
+		// An explicit import (panel DB import, `shahab db-import`, a
 		// deploy.sh rollback) asked for the SQLite file at dbPath to
 		// BECOME the database. Wipe, recreate, load — any failure is hard,
 		// because the caller choreographed a fallback around InitDB
@@ -575,7 +575,7 @@ func TeardownBundledPostgres(dbPath string) []string {
 			removed = append(removed, p)
 		}
 	}
-	// The asides finishSQLiteMigration parked (vpn-ui.db.pre-postgres-*)
+	// The asides finishSQLiteMigration parked (shahab.db.pre-postgres-*)
 	// are operator backups and deliberately stay.
 	return removed
 }

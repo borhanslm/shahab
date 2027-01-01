@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"github.com/mhsanaei/3x-ui/v2/config"
 	"net/http"
 	"strings"
 
@@ -73,7 +74,7 @@ func (a *McpController) handle(c *gin.Context) {
 		mcpReply(c, req.Id, gin.H{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    gin.H{"tools": gin.H{}},
-			"serverInfo":      gin.H{"name": "unique-panel", "version": "3.4.0"},
+			"serverInfo":      gin.H{"name": "shahab", "version": config.GetVersion()},
 		}, "")
 	case "tools/list":
 		mcpReply(c, req.Id, gin.H{"tools": service.McpToolList()}, "")

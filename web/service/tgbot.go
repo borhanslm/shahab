@@ -844,6 +844,9 @@ func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool
 				}
 				inbound, _ := t.inboundService.GetInbound(inboundIdInt)
 				t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.answers.chooseClient", "Inbound=="+inbound.Remark), clientsKB)
+			case "store_ok", "store_no":
+				t.storeAnswer(chatId, callbackQuery.ID, dataArray[0], dataArray[1])
+				return
 			case "client_sub_links":
 				t.sendClientSubLinks(chatId, email)
 				return

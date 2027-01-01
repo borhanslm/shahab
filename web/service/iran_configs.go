@@ -84,6 +84,11 @@ func (s *LinkService) BuildConfigs(linkId int, kinds []string, prefix string) ([
 			made.Error = err.Error()
 		} else {
 			made.Port, made.InboundId = in.Port, in.Id
+			// The next kind is for the same account, which exists only once this one's
+			// entry has been lifted into the accounts table.
+			if serr := (&AccountService{}).SyncInboundAccounts(database.GetDB(), in.Id); serr != nil {
+				logger.Warning("syncing the accounts of ", k.Name, ": ", serr)
+			}
 			taken[in.Port] = true
 			restart = restart || again
 		}

@@ -1145,7 +1145,7 @@ func (s *AccountService) ApplyMembershipsFrom(email string, anchorInboundId int,
 		return nil, nil
 	}
 	var touched []int
-	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+	err := database.Transact(func(tx *gorm.DB) error {
 		// Mirror the inbound the legacy write just touched, so the account row and
 		// its first membership exist before memberships are set.
 		if anchorInboundId > 0 {
@@ -1227,7 +1227,7 @@ func (s *AccountService) SaveAccountWithoutInbound(entry map[string]any) (*model
 		return nil, common.NewError("a client needs an email")
 	}
 	var saved *model.Account
-	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+	err := database.Transact(func(tx *gorm.DB) error {
 		existing, err := s.GetAccountByEmailTx(tx, email)
 		if err != nil {
 			return err

@@ -51,7 +51,7 @@ func getSetting(t *testing.T, db *gorm.DB, key string) string {
 // come from the backup.
 func TestImportForeignDBBringsDataAndPreservesPanelSettings(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("VPNUI_DB_FOLDER", tmp) // config.GetDBPath() -> tmp/vpn-ui.db; no legacy paths
+	t.Setenv("SHAHAB_DB_FOLDER", tmp) // config.GetDBPath() -> tmp/shahab.db; no legacy paths
 
 	// A foreign backup: one inbound + client, plus settings that differ from this
 	// panel (webPort/secret) and one that is pure data (subTitle).
@@ -125,5 +125,64 @@ func TestImportForeignDBBringsDataAndPreservesPanelSettings(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("report should list webPort as preserved: %+v", report.PreservedSettings)
+	}
+}
+
+// On a running panel a restored backup brings its data but not its sign-in, and the
+// tunnels of this panel stay.
+func TestImportKeepsSignInAndTunnels(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SHAHAB_DB_FOLDER", dir)
+	t.Cleanup(func() { _ = database.CloseDB() })
+	foreign := filepath.Join(dir, "foreign.db")
+	if err := database.InitDB(foreign); err != nil {
+		t.Fatal(err)
+	}
+	db := database.GetDB()
+	db.Model(&model.User{}).Where("1 = 1").Updates(map[string]any{"username": "boss", "password": "old-hash"})
+	db.Create(&model.User{Username: "other", Password: "x", Enable: true})
+	db.Create(&model.Inbound{Remark: "from the backup", Port: 1234, Protocol: model.VLESS, Tag: "b", Settings: `{"clients":[]}`})
+	_ = database.CloseDB()
+
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		t.Fatal(err)
+	}
+	db = database.GetDB()
+	db.Model(&model.User{}).Where("1 = 1").Updates(map[string]any{"username": "boss", "password": "this-hash"})
+	db.Create(&model.LinkServer{Name: "iran", Role: "iran", Host: "h"})
+	db.Create(&model.Link{Name: "tunnel", EntryId: 1, ExitId: 2})
+
+	src, err := os.Open(foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	var ss ServerService
+	p, err := ss.PreviewBackup(src)
+	if err != nil || p.Inbounds != 1 || len(p.Names) != 1 || p.Names[0] != "from the backup" {
+		t.Fatalf("preview: %+v %v", p, err)
+	}
+	keep := keepRows()
+	if _, err := src.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ss.ImportForeignDB(src, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := keep.putBack(); err != nil {
+		t.Fatal(err)
+	}
+	db = database.GetDB()
+	var boss []model.User
+	db.Where("username = ?", "boss").Find(&boss)
+	if len(boss) != 1 || boss[0].Password != "this-hash" || !boss[0].IsSuperAdmin {
+		t.Errorf("the sign-in of this panel did not survive: %+v", boss)
+	}
+	var n int64
+	if db.Model(&model.User{}).Where("username = ?", "other").Count(&n); n != 1 {
+		t.Error("an admin of the backup is missing")
+	}
+	if db.Model(&model.Link{}).Count(&n); n != 1 {
+		t.Error("the tunnel is gone")
 	}
 }

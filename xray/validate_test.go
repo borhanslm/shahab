@@ -13,7 +13,7 @@ import (
 func TestValidateConfigAsksACoreThatIsNotThere(t *testing.T) {
 	// With no binary to ask there is nothing to be wrong with, and blocking the
 	// restart for that would leave a working install coreless.
-	t.Setenv("VPNUI_BIN_FOLDER", filepath.Join(t.TempDir(), "missing"))
+	t.Setenv("SHAHAB_BIN_FOLDER", filepath.Join(t.TempDir(), "missing"))
 	if err := ValidateConfig(&Config{LogConfig: json_util.RawMessage("{}")}); err != nil {
 		t.Fatalf("ValidateConfig with no binary = %v, want nil", err)
 	}
@@ -24,7 +24,7 @@ func TestValidateConfigAcceptsACoreThatSaysOK(t *testing.T) {
 		t.Skip("fake-core script is a shell file; runs only where /bin/sh is available")
 	}
 	dir := writeFakeCore(t, "fake-core-ok", 0)
-	t.Setenv("VPNUI_BIN_FOLDER", dir)
+	t.Setenv("SHAHAB_BIN_FOLDER", dir)
 	if err := ValidateConfig(&Config{LogConfig: json_util.RawMessage("{}")}); err != nil {
 		t.Fatalf("ValidateConfig over an accepting core = %v, want nil", err)
 	}
@@ -35,7 +35,7 @@ func TestValidateConfigFailsOnARejectedConfiguration(t *testing.T) {
 		t.Skip("fake-core script is a shell file; runs only where /bin/sh is available")
 	}
 	dir := writeFakeCore(t, "fake-core-bad", 1)
-	t.Setenv("VPNUI_BIN_FOLDER", dir)
+	t.Setenv("SHAHAB_BIN_FOLDER", dir)
 	err := ValidateConfig(&Config{LogConfig: json_util.RawMessage("{}")})
 	if err == nil {
 		t.Fatal("ValidateConfig over a core that exits 1 = nil, want an error")
@@ -97,7 +97,7 @@ func writeFakeCore(t *testing.T, name string, exitCode int) string {
 		t.Fatal(err)
 	}
 	// GetBinFolderPath is what ValidateConfig reads, not the process's folder.
-	t.Setenv("VPNUI_BIN_FOLDER", dir)
+	t.Setenv("SHAHAB_BIN_FOLDER", dir)
 	return dir
 }
 

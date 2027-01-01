@@ -42,10 +42,10 @@ var (
 )
 
 // Panel self-update. The panel binary ships as a single GitHub release asset
-// (borhanslm/shahab, "vpn-ui-amd64") — the same source deploy.sh installs
+// (borhanslm/shahab, "shahab-amd64") — the same source deploy.sh installs
 // from — so the overview can both check for and apply updates in place.
 //
-// PanelAsset and PanelDownloadURL are exported because `vpn-ui-amd64 update` (the
+// PanelAsset and PanelDownloadURL are exported because `shahab-amd64 update` (the
 // CLI/menu updater in main.go) installs from the very same release asset. It
 // reuses these plus DownloadPanelBinary/IsCompatibleBinary rather than reaching
 // for UpdatePanel: that path ends in restartPanel, whose no-systemd branch
@@ -74,10 +74,10 @@ var (
 // binary it cannot exec. It is a var (not a const) only because the name is
 // derived from runtime.GOARCH; nothing reassigned it at runtime before, and
 // nothing does now.
-var PanelAsset = "vpn-ui-" + runtime.GOARCH
+var PanelAsset = "shahab-" + runtime.GOARCH
 
 // defaultPanelRepo is the repository the updater falls back to when nothing
-// says otherwise: the build-time stamp, then VPNUI_REPO, then this.
+// says otherwise: the build-time stamp, then SHAHAB_REPO, then this.
 const defaultPanelRepo = "borhanslm/shahab"
 
 // releaseDownloadURL builds the latest-release asset URL for one repo.
@@ -209,7 +209,7 @@ func fetchLatestReleaseFromAPI(repo string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "vpn-ui") // GitHub API rejects requests without a UA
+	req.Header.Set("User-Agent", "shahab") // GitHub API rejects requests without a UA
 	req.Header.Set("Accept", "application/vnd.github+json")
 
 	resp, err := client.Do(req)
@@ -254,7 +254,7 @@ func fetchLatestReleaseFromRedirect(repo string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "vpn-ui")
+	req.Header.Set("User-Agent", "shahab")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -353,7 +353,7 @@ func panelAssetDownloadable(url string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "vpn-ui")
+	req.Header.Set("User-Agent", "shahab")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -651,7 +651,7 @@ func installPanelBinary(staged, exe string) error {
 	backupPath, _ := backupPanelDB()
 
 	// Keep a copy of the current binary next to it so a bad update can be rolled
-	// back manually (mv vpn-ui.bak vpn-ui): once renamed, the old inode is gone.
+	// back manually (mv shahab.bak shahab): once renamed, the old inode is gone.
 	if err := CopyFile(exe, exe+".bak"); err == nil {
 		_ = os.Chmod(exe+".bak", 0o755)
 	} else {
@@ -728,7 +728,7 @@ func DownloadPanelBinary(ctx context.Context, dst, url string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "vpn-ui")
+	req.Header.Set("User-Agent", "shahab")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

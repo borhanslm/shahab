@@ -22,16 +22,18 @@ func TestShopGrantNeverLosesWhatWasPaidFor(t *testing.T) {
 		wantTotal, wantExp  int64
 	}{
 		{"first purchase", 0, 0, now.UnixMilli(), 50 * gb, in(30)},
+		{"an account that never ends stays so", 5 * gb, gb, 0, 55 * gb, 0},
+		{"bought again before the first connection", 50 * gb, 0, -30 * dayMs, 100 * gb, -60 * dayMs},
 		{"early renewal keeps days and traffic left", 50 * gb, 20 * gb, in(10), 100 * gb, now.AddDate(0, 0, 10).AddDate(0, 0, 30).UnixMilli()},
 		{"renewal after the quota ran out", 50 * gb, 51 * gb, in(5), 101 * gb, now.AddDate(0, 0, 5).AddDate(0, 0, 30).UnixMilli()},
 		{"an expired plan's leftover is not carried", 50 * gb, 10 * gb, in(-3), 60 * gb, in(30)},
 	} {
-		total, expiry := shopGrant(plan, now, tc.total, tc.used, tc.expiry)
+		total, expiry := shopGrant(plan.TotalGb, plan.Days, now, tc.total, tc.used, tc.expiry)
 		if total != tc.wantTotal || expiry != tc.wantExp {
 			t.Errorf("%s: total=%d expiry=%d, want %d and %d", tc.name, total/gb, expiry, tc.wantTotal/gb, tc.wantExp)
 		}
 	}
-	if total, _ := shopGrant(&model.ShopPlan{Days: 30}, now, 50*gb, gb, in(1)); total != 0 {
+	if total, _ := shopGrant(0, 30, now, 50*gb, gb, in(1)); total != 0 {
 		t.Errorf("an unlimited plan granted a quota of %d", total)
 	}
 }

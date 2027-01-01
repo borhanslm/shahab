@@ -105,11 +105,11 @@ fi
 pg_smoke() {
     local root="$1" work="$2"
     mkdir -p "$work/data" "$work/run"
-    "$root/bin/initdb" -D "$work/data" -U vpnui --auth=trust -E UTF8 --locale=C --no-instructions >/dev/null 2>&1 || return 1
+    "$root/bin/initdb" -D "$work/data" -U shahab --auth=trust -E UTF8 --locale=C --no-instructions >/dev/null 2>&1 || return 1
     "$root/bin/pg_ctl" -D "$work/data" -l "$work/pg.log" \
         -o "-k $work/run -c listen_addresses=" -w -t 30 start >/dev/null 2>&1 || return 1
     local ok=1
-    "$root/bin/psql" -h "$work/run" -U vpnui -d postgres -tAc 'SELECT 1' 2>/dev/null | grep -qx 1 && ok=0
+    "$root/bin/psql" -h "$work/run" -U shahab -d postgres -tAc 'SELECT 1' 2>/dev/null | grep -qx 1 && ok=0
     "$root/bin/pg_ctl" -D "$work/data" -m fast -w -t 30 stop >/dev/null 2>&1 || true
     return $ok
 }

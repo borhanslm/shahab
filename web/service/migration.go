@@ -16,7 +16,7 @@ import (
 )
 
 // Importing a stock 3x-ui database is a wholesale swap, not a row-by-row merge:
-// vpn-ui's schema is a strict superset of stock 3x-ui, and InitDB already carries
+// shahab's schema is a strict superset of stock 3x-ui, and InitDB already carries
 // the adopt migrations (promote the lone admin to super admin, adopt ownerless
 // inbounds, move global 2FA onto the user) that turn a single-admin stock DB into
 // this fork's model. So the whole file replaces the current one and InitDB does
@@ -40,11 +40,11 @@ var preservedSettingKeys = []string{
 	// How it authenticates / identifies itself.
 	"secret", "sessionMaxAge", "systemdServiceName", "radiusSecret",
 	// What has been provisioned on THIS host.
-	"vpnProvisioned", "provisionedProtocols",
+	"vpnProvisioned", "provisionedProtocols", "linkSshKey",
 }
 
 // vpnRangeProtocols are the tunnelled protocols that own per-inbound /24 ranges.
-// After importing a vpn-ui backup that carries them, the ranges are re-normalized
+// After importing a shahab backup that carries them, the ranges are re-normalized
 // so ownership is non-overlapping on this host. A no-op for a stock 3x-ui backup,
 // which has none of these inbounds.
 var vpnRangeProtocols = []string{"l2tp", "pptp", "openvpn", "openconnect", "sstp", "ikev2", "wg-c", "awg", "gre"}
@@ -66,7 +66,7 @@ type ImportReport struct {
 	PreservedSettings []string `json:"preservedSettings"`
 }
 
-// ImportForeignDB replaces the current database with an uploaded 3x-ui (or vpn-ui)
+// ImportForeignDB replaces the current database with an uploaded 3x-ui (or shahab)
 // backup, preserving this panel's reachability/identity settings (see
 // preservedSettingKeys). activate regenerates daemon configs and restarts Xray; a
 // fresh CLI install passes false because the panel is not running yet and its own
@@ -92,6 +92,12 @@ func (s *ServerService) ImportForeignDB(src dbFile, activate bool) (*ImportRepor
 	// is still the current one. Effective values (a DB row, else the built-in
 	// default) so a key that was never written still overwrites the backup's copy.
 	preserved := s.snapshotPreservedSettings()
+	// A fresh install imports before anybody signed in, and the operator expects the
+	// old panel's login there; on a running panel it is this one's that must go on.
+	var keep *keptRows
+	if activate {
+		keep = keepRows()
+	}
 
 	dbPath := config.GetDBPath()
 	tempPath := fmt.Sprintf("%s.temp", dbPath)
@@ -136,7 +142,7 @@ func (s *ServerService) ImportForeignDB(src dbFile, activate bool) (*ImportRepor
 	// above still applies). The preserved-settings/report/activate tail is
 	// shared with the SQLite path.
 	if database.IsPostgresMode() {
-		return s.importForeignDBPostgres(tempPath, preserved, activate)
+		return s.importForeignDBPostgres(tempPath, preserved, keep, activate)
 	}
 
 	if errStop := s.StopXrayService(); errStop != nil {
@@ -185,7 +191,7 @@ func (s *ServerService) ImportForeignDB(src dbFile, activate bool) (*ImportRepor
 		return nil, common.NewErrorf("Error migrating db: %v", err)
 	}
 
-	return s.finishForeignImport(preserved, activate)
+	return s.finishForeignImport(preserved, keep, activate)
 }
 
 // importForeignDBPostgres is ImportForeignDB's PostgreSQL twin. It mirrors
@@ -195,7 +201,7 @@ func (s *ServerService) ImportForeignDB(src dbFile, activate bool) (*ImportRepor
 // failed import always ends with the previous database live. The caller has
 // already validated the upload at tempPath and snapshotted the preserved
 // settings; its deferred temp cleanup still applies.
-func (s *ServerService) importForeignDBPostgres(tempPath string, preserved map[string]string, activate bool) (*ImportReport, error) {
+func (s *ServerService) importForeignDBPostgres(tempPath string, preserved map[string]string, keep *keptRows, activate bool) (*ImportReport, error) {
 	dbPath := config.GetDBPath()
 	if errStop := s.StopXrayService(); errStop != nil {
 		logger.Warningf("import: failed to stop Xray before DB import: %v", errStop)
@@ -230,18 +236,21 @@ func (s *ServerService) importForeignDBPostgres(tempPath string, preserved map[s
 	}
 	_ = os.Remove(fallbackPath)
 	database.RemoveSidecars(fallbackPath)
-	return s.finishForeignImport(preserved, activate)
+	return s.finishForeignImport(preserved, keep, activate)
 }
 
 // finishForeignImport is the shared tail of both ImportForeignDB swap
 // paths, once a database is live again: put the preserved settings back,
 // re-derive in-memory state, build the report, and (when activate) bring
 // the accounts layer and the data plane up for the imported data.
-func (s *ServerService) finishForeignImport(preserved map[string]string, activate bool) (*ImportReport, error) {
+func (s *ServerService) finishForeignImport(preserved map[string]string, keep *keptRows, activate bool) (*ImportReport, error) {
 	var err error
 	// Put this panel's reachability/identity settings back over the backup's.
 	if err = s.restorePreservedSettings(preserved); err != nil {
 		return nil, common.NewErrorf("Imported DB but failed to preserve panel settings: %v", err)
+	}
+	if err = keep.putBack(); err != nil {
+		return nil, common.NewErrorf("Imported DB but failed to preserve the sign-in and the tunnels: %v", err)
 	}
 
 	s.inboundService.MigrateDB()

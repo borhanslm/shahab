@@ -59,6 +59,7 @@
 "somethingWentWrong" = "Algo salió mal"
 
 [subscription]
+"mirror" = "Mirror"
 "subId" = "ID de suscripción"
 "downloaded" = "Descargado"
 "uploaded" = "Subido"
@@ -477,6 +478,8 @@
 "bulkDeleteContent" = "clientes se eliminarán de todas las entradas que los atienden."
 "comment" = "Comentario"
 "zeroUnlimited" = "0 = ilimitado (unidad: GB)"
+"template" = "Template"
+"templatePick" = "Fill in from a saved template"
 "zeroNoExpiry" = "0 = nunca expira"
 "sameProtocolRefused" = "Un cliente no puede estar en dos entradas l2tp, pptp o ikev2 a la vez. Esos protocolos comparten un mismo daemon que no indica a qué entrada pertenece el inicio de sesión, por lo que el cliente siempre sería atendido por la de menor id."
 "denser" = "Filas más compactas"

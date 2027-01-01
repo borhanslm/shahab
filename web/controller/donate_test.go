@@ -48,7 +48,7 @@ func readmeDonateAddresses(t *testing.T) []DonateEntry {
 // address.
 func TestDonateAddressesMatchReadme(t *testing.T) {
 	want := readmeDonateAddresses(t)
-	if len(want) == 0 {
+	if len(want) == 0 && len(donateAddresses) > 0 {
 		t.Fatal("no donate entries parsed from README.md — has the '## Donate' section moved or changed shape?")
 	}
 	if len(want) != len(donateAddresses) {

@@ -367,11 +367,7 @@ func runWebServer() {
 	var subServer *sub.Server
 	subServer = sub.NewServer()
 	global.SetSubServer(subServer)
-	err = subServer.Start()
-	if err != nil {
-		log.Fatalf("Error starting sub server: %v", err)
-		return
-	}
+	stopSubRetry := startSubServer(subServer)
 
 	sigCh := make(chan os.Signal, 1)
 	// Trap shutdown signals
@@ -391,6 +387,7 @@ func runWebServer() {
 			if err != nil {
 				logger.Debug("Error stopping web server:", err)
 			}
+			stopSubRetry()
 			err = subServer.Stop()
 			if err != nil {
 				logger.Debug("Error stopping sub server:", err)
@@ -407,12 +404,7 @@ func runWebServer() {
 
 			subServer = sub.NewServer()
 			global.SetSubServer(subServer)
-			err = subServer.Start()
-			if err != nil {
-				log.Fatalf("Error restarting sub server: %v", err)
-				return
-			}
-			log.Println("Sub server restarted successfully.")
+			stopSubRetry = startSubServer(subServer)
 		case sys.SIGUSR1:
 			logger.Info("Received USR1 signal, restarting xray-core...")
 			err := server.RestartXray()
@@ -426,6 +418,7 @@ func runWebServer() {
 			// ------------------------------------------------------------
 
 			server.Stop()
+			stopSubRetry()
 			subServer.Stop()
 			// Stop the bundled PostgreSQL if this process started it, so a
 			// clean shutdown leaves no server behind. A hard kill skips
@@ -435,6 +428,33 @@ func runWebServer() {
 			return
 		}
 	}
+}
+
+// startSubServer starts the subscription server and keeps trying while it cannot:
+// its port being taken must not take the panel, and every VPN it runs, down with it.
+// The returned function ends the retries and returns once none is running.
+func startSubServer(srv *sub.Server) (stop func()) {
+	err := srv.Start()
+	if err == nil {
+		return func() {}
+	}
+	logger.Error("the subscription server could not start, retrying every 15 seconds: ", err)
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-quit:
+				return
+			case <-time.After(15 * time.Second):
+				if srv.Start() == nil {
+					logger.Info("the subscription server is up")
+					return
+				}
+			}
+		}
+	}()
+	return func() { close(quit); <-done }
 }
 
 // installSystemd creates the panel's systemd unit, enables it at boot, and starts

@@ -56,6 +56,14 @@ func (s *InboundService) BindSeededClientsToAccounts(inbound *model.Inbound) {
 		if err := db.Where("LOWER(TRIM(email)) = ?", accountKey(email)).First(&account).Error; err != nil {
 			continue
 		}
+		// The account may have been made for another protocol and hold no credential of
+		// this one yet; rendered as it is, the entry would be refused as empty.
+		if err := (&AccountService{}).ensureCredentialsFor(db, account.Id, inbound); err != nil {
+			continue
+		}
+		if err := db.First(&account, account.Id).Error; err != nil {
+			continue
+		}
 		clients[i] = renderClientEntry(&account, &model.AccountInbound{InboundId: inbound.Id, AccountId: account.Id}, inbound, entry)
 		changed = true
 	}

@@ -1813,12 +1813,12 @@ func decodeTunnelSetupLink(link string) (*tunnelSetupPayload, error) {
 	if err != nil {
 		raw, err = base64.StdEncoding.DecodeString(s)
 		if err != nil {
-			return nil, common.NewError("this is not a UniQue tunnel setup link")
+			return nil, common.NewError("this is not a tunnel setup link of this panel")
 		}
 	}
 	var p tunnelSetupPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, common.NewError("this is not a UniQue tunnel setup link")
+		return nil, common.NewError("this is not a tunnel setup link of this panel")
 	}
 	if p.V != 1 {
 		return nil, common.NewError("unsupported tunnel setup link version")

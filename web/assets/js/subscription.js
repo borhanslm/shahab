@@ -1,5 +1,5 @@
 (function () {
-  // Vue app for the UniQue Pro subscription page. The data attributes are
+  // Vue app for the subscription page. The data attributes are
   // written server-side by subController.subs (subpage.html); everything the
   // page shows flows through this one bootstrap object.
   const el = document.getElementById('subscription-data');
@@ -272,7 +272,7 @@
     ].filter(Boolean).join('\n');
     if (navigator.share) {
       try {
-        await navigator.share({ title: this.app.sId, text: 'UniQue subscription: ' + text });
+        await navigator.share({ title: this.app.sId, text: 'Shahab subscription: ' + text });
         return;
       } catch (e) { /* user cancelled or API not actually supported */ }
     }

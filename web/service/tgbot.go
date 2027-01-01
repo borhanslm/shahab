@@ -498,16 +498,20 @@ func (t *Tgbot) OnReceive() {
 		// Telegram shop (3.4.0): approve Stars checkouts and deliver on
 		// the successful-payment message, before the state machine sees it.
 		h.HandlePreCheckoutQuery(func(ctx *th.Context, query telego.PreCheckoutQuery) error {
-			ok := shopEnabled() && strings.HasPrefix(query.InvoicePayload, "shop:")
-			_ = bot.AnswerPreCheckoutQuery(ctx, &telego.AnswerPreCheckoutQueryParams{
-				PreCheckoutQueryID: query.ID, Ok: ok,
-			})
+			answer := &telego.AnswerPreCheckoutQueryParams{
+				PreCheckoutQueryID: query.ID, Ok: shopCheckoutOk(query.InvoicePayload, query.TotalAmount),
+			}
+			if !answer.Ok {
+				answer.ErrorMessage = "This plan is no longer available. See /shop"
+			}
+			_ = bot.AnswerPreCheckoutQuery(ctx, answer)
 			return nil
 		})
 
 		h.HandleMessage(func(ctx *th.Context, message telego.Message) error {
 			if message.SuccessfulPayment != nil {
-				t.HandleShopPayment(message.Chat.ID, message.SuccessfulPayment.InvoicePayload, int64(message.From.ID))
+				t.HandleShopPayment(message.Chat.ID, message.SuccessfulPayment.InvoicePayload,
+					message.SuccessfulPayment.TelegramPaymentChargeID, int64(message.From.ID))
 				return nil
 			}
 			if userState, exists := userStates[message.Chat.ID]; exists {
@@ -2369,88 +2373,28 @@ func (t *Tgbot) SendMsgToTgbot(chatId int64, msg string, replyMarkup ...telego.R
 
 // buildSubscriptionURLs builds the HTML sub page URL and JSON subscription URL for a client email
 func (t *Tgbot) buildSubscriptionURLs(email string) (string, string, error) {
-	// Resolve subId from client email
-	traffic, client, err := t.inboundService.GetClientByEmail(email)
-	_ = traffic
+	// A link to a server that is switched off is worse than saying so.
+	if on, err := t.settingService.GetSubEnable(); err != nil || !on {
+		return "", "", errors.New("the subscription service is switched off in the panel settings")
+	}
+	_, client, err := t.inboundService.GetClientByEmail(email)
 	if err != nil || client == nil {
 		return "", "", errors.New("client not found")
 	}
+	if client.SubID == "" {
+		return "", "", errors.New("this account has no subscription id; set one in its settings")
+	}
 
-	// Gather settings to construct absolute URLs
+	base := t.settingService.SubBase("")
 	subURI, _ := t.settingService.GetSubURI()
-	subJsonURI, _ := t.settingService.GetSubJsonURI()
-	subDomain, _ := t.settingService.GetSubDomain()
-	subPort, _ := t.settingService.GetSubPort()
 	subPath, _ := t.settingService.GetSubPath()
-	subJsonPath, _ := t.settingService.GetSubJsonPath()
-	subJsonEnable, _ := t.settingService.GetSubJsonEnable()
-	subKeyFile, _ := t.settingService.GetSubKeyFile()
-	subCertFile, _ := t.settingService.GetSubCertFile()
+	subURL := subLink(subURI, base, subPath, client.SubID)
 
-	tls := (subKeyFile != "" && subCertFile != "")
-	scheme := "http"
-	if tls {
-		scheme = "https"
-	}
-
-	// Fallbacks
-	if subDomain == "" {
-		// try panel domain, otherwise OS hostname
-		if d, err := t.settingService.GetWebDomain(); err == nil && d != "" {
-			subDomain = d
-		} else if hostname != "" {
-			subDomain = hostname
-		} else {
-			subDomain = "localhost"
-		}
-	}
-
-	host := subDomain
-	if (subPort == 443 && tls) || (subPort == 80 && !tls) {
-		// standard ports: no port in host
-	} else {
-		host = fmt.Sprintf("%s:%d", subDomain, subPort)
-	}
-
-	// Ensure paths
-	if !strings.HasPrefix(subPath, "/") {
-		subPath = "/" + subPath
-	}
-	if !strings.HasSuffix(subPath, "/") {
-		subPath = subPath + "/"
-	}
-	if !strings.HasPrefix(subJsonPath, "/") {
-		subJsonPath = "/" + subJsonPath
-	}
-	if !strings.HasSuffix(subJsonPath, "/") {
-		subJsonPath = subJsonPath + "/"
-	}
-
-	var subURL string
-	var subJsonURL string
-
-	// If pre-configured URIs are available, use them directly
-	if subURI != "" {
-		if !strings.HasSuffix(subURI, "/") {
-			subURI = subURI + "/"
-		}
-		subURL = fmt.Sprintf("%s%s", subURI, client.SubID)
-	} else {
-		subURL = fmt.Sprintf("%s://%s%s%s", scheme, host, subPath, client.SubID)
-	}
-
-	if subJsonURI != "" {
-		if !strings.HasSuffix(subJsonURI, "/") {
-			subJsonURI = subJsonURI + "/"
-		}
-		subJsonURL = fmt.Sprintf("%s%s", subJsonURI, client.SubID)
-	} else {
-
-		subJsonURL = fmt.Sprintf("%s://%s%s%s", scheme, host, subJsonPath, client.SubID)
-	}
-
-	if !subJsonEnable {
-		subJsonURL = ""
+	subJsonURL := ""
+	if on, _ := t.settingService.GetSubJsonEnable(); on {
+		subJsonURI, _ := t.settingService.GetSubJsonURI()
+		subJsonPath, _ := t.settingService.GetSubJsonPath()
+		subJsonURL = subLink(subJsonURI, base, subJsonPath, client.SubID)
 	}
 	return subURL, subJsonURL, nil
 }

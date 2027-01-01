@@ -186,6 +186,9 @@ type ReleaseAsset struct {
 	// its binary carries a different state, and downloading it now would fetch a
 	// partial file.
 	State string `json:"state"`
+	// Digest is GitHub's own hash of the file, "sha256:<hex>". Empty on assets
+	// uploaded before GitHub recorded one.
+	Digest string `json:"digest"`
 	// BrowserDownloadURL is the direct download link.
 	BrowserDownloadURL string `json:"browser_download_url"`
 }

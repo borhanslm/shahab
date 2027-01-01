@@ -74,7 +74,7 @@ type ShopOrder struct {
 	PlanId    int    `json:"planId" gorm:"index"`
 	TgUserId  int64  `json:"tgUserId"`
 	InvoiceId string `json:"invoiceId" gorm:"uniqueIndex"`
-	Status    string `json:"status" gorm:"default:'pending'"` // pending|paid|failed
+	Status    string `json:"status" gorm:"default:'pending'"` // pending|delivering|paid|failed
 	Email     string `json:"email" gorm:"default:''"`
 	CreatedAt int64  `json:"createdAt" gorm:"default:0"`
 	PaidAt    int64  `json:"paidAt" gorm:"default:0"`

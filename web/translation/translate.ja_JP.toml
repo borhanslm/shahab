@@ -59,6 +59,7 @@
 "somethingWentWrong" = "エラーが発生しました"
 
 [subscription]
+"mirror" = "Mirror"
 "subId" = "サブスクリプションID"
 "downloaded" = "ダウンロード"
 "uploaded" = "アップロード"
@@ -476,6 +477,8 @@
 "bulkDeleteContent" = "件のクライアントを、提供中のすべてのインバウンドから削除します。"
 "comment" = "コメント"
 "zeroUnlimited" = "0 = 無制限 (単位: GB)"
+"template" = "Template"
+"templatePick" = "Fill in from a saved template"
 "zeroNoExpiry" = "0 = 無期限"
 "sameProtocolRefused" = "1つのクライアントを l2tp、pptp、ikev2 のうち同じ種類のインバウンド2つに同時に登録することはできません。これらは1つのデーモンを共有しており、ログインがどのインバウンド宛てかを判別できないため、常に id の小さいインバウンドが処理します。"
 "denser" = "行間を詰める"

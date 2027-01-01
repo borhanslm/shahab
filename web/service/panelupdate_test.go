@@ -149,15 +149,15 @@ func TestCancelPanelUpdateGating(t *testing.T) {
 func TestReleaseTagFromURL(t *testing.T) {
 	cases := map[string]string{
 		// The shape GitHub actually answers with, absolute and relative.
-		"https://github.com/Miladizadpanah/UniQue/releases/tag/v2.8.7": "v2.8.7",
-		"/Miladizadpanah/UniQue/releases/tag/v2.8.7":                   "v2.8.7",
+		"https://github.com/borhanslm/shahab/releases/tag/v2.8.7": "v2.8.7",
+		"/borhanslm/shahab/releases/tag/v2.8.7":                   "v2.8.7",
 		"/owner/repo/releases/tag/v2.8.7/":                             "v2.8.7",
 		"/owner/repo/releases/tag/v2.8.7?foo=bar":                      "v2.8.7",
 		// A URL with no release path carries no tag. Reading the host as one
 		// would report a version of "github.com".
 		"https://github.com/":                      "",
 		"https://github.com":                       "",
-		"https://github.com/Miladizadpanah/UniQue": "",
+		"https://github.com/borhanslm/shahab": "",
 		"":    "",
 		"   ": "",
 	}

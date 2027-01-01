@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # VPN-UI — one-line installer / updater for a server.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/borhanslm/shahab/main/install.sh | sudo bash
 #
 # This file is deliberately only a FRONT DOOR. The install itself lives in
 # deploy.sh, which already knows how to tell a fresh install from an in-place
@@ -16,21 +16,21 @@
 # (deploy.sh re-execs itself through sudo, which needs a readable script).
 #
 # Environment (all optional, read by deploy.sh):
-#   VPNUI_REPO=Miladizadpanah/UniQue   repository to install from (default)
+#   VPNUI_REPO=borhanslm/shahab   repository to install from (default)
 #   VPNUI_REF=main            git ref to install from (branch or tag)
 #   PANEL_TLS=http|selfsign|letsencrypt   panel transport on a FRESH install
 #   DEPLOY_DOMAIN / DEPLOY_EMAIL / DEPLOY_CF_TOKEN   Let's Encrypt details
 #   IMPORT_DB=/root/backup.db move an existing 3x-ui/vpn-ui database in
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/borhanslm/shahab/main/install.sh | sudo bash
 #   ... | sudo bash 2.8.6      # pin a release (installs v2.8.6)
 #   ... | sudo bash 2.8.4      # pin an older release (installs v2.8.4)
 #   sudo ./install.sh                    # from a checkout, latest release
 #   VPNUI_REF=v2.9.7 sudo ./install.sh   # pin a git ref instead
 set -euo pipefail
 
-REPO="${VPNUI_REPO:-Miladizadpanah/UniQue}"
+REPO="${VPNUI_REPO:-borhanslm/shahab}"
 REF="${VPNUI_REF:-main}"
 BASE="https://raw.githubusercontent.com/$REPO/$REF"
 
@@ -70,5 +70,8 @@ say "[VPN-UI] handing over to deploy.sh"
 # exit status is deploy.sh's, so a failed install still fails this command and a
 # `curl | sudo bash` caller can see it.
 status=0
-bash "$work/deploy.sh" "$@" || status=$?
+# Its stdin is empty on purpose. Under `curl | sudo bash` stdin is THIS script, and
+# anything deploy.sh starts that reads it (apt, acme.sh) would swallow the lines that
+# follow. Questions are asked on the terminal itself, not on stdin.
+bash "$work/deploy.sh" "$@" </dev/null || status=$?
 exit "$status"

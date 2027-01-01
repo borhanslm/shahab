@@ -1,14 +1,18 @@
 package service
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/mhsanaei/3x-ui/v2/xray"
+)
 
 // ---------------------------------------------------------------------------
 // Site blocker (3.4.0, Zefira blocker parity): one toggle blocks the
 // major adult sites for every user, plus an operator's own domain list.
-// The block lands in generated Clash configs as DOMAIN-SUFFIX REJECT
-// rules (the same delivery Zefira uses); Xray-side blocking stays
-// available through routing rules for operators who want it enforced
-// server-side instead.
+// The core enforces it with a routing rule, so it holds for every client
+// and every config type, and Clash configs also carry it as REJECT rules
+// so those clients do not even try.
 // ---------------------------------------------------------------------------
 
 // PornBlockPreset is the built-in domain list (suffix-matched).
@@ -60,4 +64,56 @@ func ClashBlockRules() []string {
 		rules = append(rules, "DOMAIN-SUFFIX,"+d+",REJECT")
 	}
 	return rules
+}
+
+// applySiteBlock adds the block list to the core's routing, ahead of every rule
+// that could send the traffic out, but after the panel's own API rule.
+func applySiteBlock(config *xray.Config, domains []string) error {
+	if len(domains) == 0 || len(config.RouterConfig) == 0 {
+		return nil
+	}
+	var outbounds []map[string]any
+	if err := json.Unmarshal(config.OutboundConfigs, &outbounds); err != nil {
+		return err
+	}
+	tag := ""
+	for _, o := range outbounds {
+		if p, _ := o["protocol"].(string); p == "blackhole" {
+			if tag, _ = o["tag"].(string); tag != "" {
+				break
+			}
+		}
+	}
+	if tag == "" {
+		tag = "blocked-sites"
+		outbounds = append(outbounds, map[string]any{"tag": tag, "protocol": "blackhole", "settings": map[string]any{}})
+		data, err := json.Marshal(outbounds)
+		if err != nil {
+			return err
+		}
+		config.OutboundConfigs = data
+	}
+	var routing map[string]any
+	if err := json.Unmarshal(config.RouterConfig, &routing); err != nil {
+		return err
+	}
+	rules, _ := routing["rules"].([]any)
+	list := make([]any, 0, len(domains))
+	for _, d := range domains {
+		list = append(list, "domain:"+d)
+	}
+	rule := map[string]any{"type": "field", "ruleTag": "blocked-sites", "domain": list, "outboundTag": tag}
+	at := 0
+	for i, r := range rules {
+		if m, _ := r.(map[string]any); m != nil && m["outboundTag"] == "api" {
+			at = i + 1
+		}
+	}
+	routing["rules"] = append(rules[:at:at], append([]any{rule}, rules[at:]...)...)
+	data, err := json.Marshal(routing)
+	if err != nil {
+		return err
+	}
+	config.RouterConfig = data
+	return nil
 }

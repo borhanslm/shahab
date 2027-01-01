@@ -199,6 +199,9 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	// second writer, and with it the whole class.
 	s.applySshOutbounds(xrayConfig)
 
+	// Lets a routing change reach the running core without a restart.
+	xrayConfig.EnsureRoutingService()
+
 	// The client-side VPN tunnels get the same treatment, for the same reason: the
 	// interface a dialled tunnel lands on is decided by the client each time it comes
 	// up, so a name copied into the template goes stale the first time a peer hands
@@ -533,6 +536,10 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	// via the socks inbound's tag above.
 	s.translateVpnRoutingRules(xrayConfig)
 
+	if err := applySiteBlock(xrayConfig, BlockedDomains()); err != nil {
+		logger.Warning("could not apply the site blocker:", err)
+	}
+
 	// The carrier bridges LAST, and the rule they add is PREPENDED, which is the whole
 	// reason they are here rather than beside the outbound synthesis at the top.
 	//
@@ -838,9 +845,20 @@ func (s *XrayService) RestartXray(isForce bool) error {
 	}
 
 	if s.IsXrayRunning() {
-		if !isForce && p.GetConfig().Equals(xrayConfig) && !isNeedXrayRestart.Load() {
-			logger.Debug("It does not need to restart Xray")
-			return nil
+		// Apply the difference to the running core instead of restarting it. A
+		// restart drops every live connection on the box, so switching ONE account
+		// off or adding one used to disconnect everybody else. Only a change the
+		// core cannot take live, or a failure half-way, falls through to it.
+		if !isForce {
+			plan := xray.PlanHotReload(p.RunningConfig(), xrayConfig)
+			if plan.Restart {
+				logger.Info("Xray restart needed:", plan.Reason)
+			} else if hotErr := p.ApplyHotPlan(plan, xrayConfig); hotErr != nil {
+				logger.Warning("applying the change to the running Xray failed, restarting it instead:", hotErr)
+			} else {
+				logger.Debug("the change was applied to the running Xray, no restart")
+				return nil
+			}
 		}
 		p.Stop()
 	}

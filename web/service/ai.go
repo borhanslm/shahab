@@ -25,7 +25,7 @@ type AiMessage struct {
 	Content string `json:"content"`
 }
 
-const aiSystemPrompt = `You are the UniQue panel assistant. Help the operator (a VPN panel admin) with: creating inbounds (VLESS/REALITY, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, OpenVPN, L2TP, IKEv2, MTProto), managing clients (traffic caps, expiry, IP/HWID limits), nodes/federation, BackPack tunnels (Tunnels page: create, download guide, Check now), subscriptions, Telegram bot and shop, security (2FA, API tokens, audit log) and updates (Settings). Be concise, practical, and answer in the user's language. Never invent credentials; tell the user where in the panel to click.`
+const aiSystemPrompt = `You are the Shahab panel assistant. Help the operator (a VPN panel admin) with: creating inbounds (VLESS/REALITY, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, OpenVPN, L2TP, IKEv2, MTProto), managing clients (traffic caps, expiry, IP/HWID limits), nodes/federation, BackPack tunnels (Tunnels page: create, download guide, Check now), subscriptions, Telegram bot and shop, security (2FA, API tokens, audit log) and updates (Settings). Be concise, practical, and answer in the user's language. Never invent credentials; tell the user where in the panel to click.`
 
 var aiDefaultBase = map[string]string{
 	"groq":      "https://api.groq.com/openai/v1",

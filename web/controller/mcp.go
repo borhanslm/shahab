@@ -7,7 +7,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 )
 
@@ -15,7 +14,8 @@ import (
 // over POST /mcp, authenticated with a scoped API token (Bearer or
 // X-Node-Token) — the same credentials the node API accepts. Disabled
 // until the operator turns MCP on in Settings; a read-scope token can
-// list/read but never call a write tool.
+// list/read but never call a write tool, and a token without the read scope (a
+// heartbeat-only one) can call nothing.
 type McpController struct {
 	tokenSvc   service.ApiTokenService
 	settingSvc service.SettingService
@@ -86,8 +86,8 @@ func (a *McpController) handle(c *gin.Context) {
 			mcpReply(c, req.Id, nil, "invalid params")
 			return
 		}
-		if service.McpToolIsWrite(params.Name) && scope&model.ScopeNodeWrite == 0 {
-			mcpReply(c, req.Id, nil, "this token's scope does not allow write tools")
+		if scope&service.McpToolScope(params.Name) == 0 {
+			mcpReply(c, req.Id, nil, "this token's scope does not allow this tool")
 			return
 		}
 		result, err := service.McpCall(params.Name, params.Arguments)

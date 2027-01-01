@@ -42,7 +42,7 @@ var (
 )
 
 // Panel self-update. The panel binary ships as a single GitHub release asset
-// (Miladizadpanah/UniQue, "vpn-ui-amd64") — the same source deploy.sh installs
+// (borhanslm/shahab, "vpn-ui-amd64") — the same source deploy.sh installs
 // from — so the overview can both check for and apply updates in place.
 //
 // PanelAsset and PanelDownloadURL are exported because `vpn-ui-amd64 update` (the
@@ -52,7 +52,7 @@ var (
 // syscall.Exec's os.Args back into itself. That is harmless for the panel, but from
 // a CLI process it would re-exec the CLI with its own `update` arguments, in a loop.
 // The in-panel updater resolves the release asset at BUILD time. A fork deploys
-// from its OWN repo (UniQue in this tree), so the default follows the repo the
+// from its OWN repo, so the default follows the repo the
 // binary was actually installed from; an operator can override both from the
 // overview without recompiling.
 var (
@@ -78,7 +78,7 @@ var PanelAsset = "vpn-ui-" + runtime.GOARCH
 
 // defaultPanelRepo is the repository the updater falls back to when nothing
 // says otherwise: the build-time stamp, then VPNUI_REPO, then this.
-const defaultPanelRepo = "Miladizadpanah/UniQue"
+const defaultPanelRepo = "borhanslm/shahab"
 
 // releaseDownloadURL builds the latest-release asset URL for one repo.
 func releaseDownloadURL(repo string) string {
@@ -597,6 +597,14 @@ func (s *ServerService) UpdatePanel() error {
 	if !IsCompatibleBinary(tmp) {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("downloaded file is not a %s Linux binary (no valid '%s' asset?)", runtime.GOARCH, PanelAsset)
+	}
+	if err := verifyPanelDownload(ctx, tmp, PanelDownloadURL); err != nil {
+		_ = os.Remove(tmp)
+		if ctx.Err() != nil {
+			cancelled = true
+			return ErrPanelUpdateCancelled
+		}
+		return err
 	}
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		_ = os.Remove(tmp)

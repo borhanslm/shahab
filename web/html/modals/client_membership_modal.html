@@ -69,6 +69,15 @@
            split across two tabs and did not need to be: an operator setting up a
            customer sets the quota in the same breath as the name. -->
       <template v-if="clientMembershipModal.tab === 'identity'">
+        <div class="bo-cf-field" v-if="!clientMembershipModal.isEdit && clientMembershipModal.templates.length">
+          <label>{{ i18n "pages.clients.template" }}</label>
+          <a-select :value="clientMembershipModal.templateId" allow-clear
+            placeholder='{{ i18n "pages.clients.templatePick" }}'
+            :dropdown-class-name="themeSwitcher.currentTheme" :style="{ width: '100%' }"
+            @change="id => clientMembershipModal.applyTemplate(id)">
+            <a-select-option v-for="t in clientMembershipModal.templates" :key="t.id" :value="t.id">[[ t.name ]]</a-select-option>
+          </a-select>
+        </div>
         <div class="bo-cf-field">
           <label>{{ i18n "pages.inbounds.email" }}</label>
           <a-input v-model.trim="clientMembershipModal.client.email"
@@ -621,6 +630,23 @@
     // The node-sync failure shown in place; cleared on a successful retry.
     nodeSyncError: '',
     selected: [],
+    // Saved defaults from the Features page. Choosing one only fills the form in.
+    templates: [],
+    templateId: undefined,
+    async loadTemplates() {
+      const msg = await HttpUtil.get('/panel/api/client-templates');
+      if (msg && msg.success) this.templates = msg.obj || [];
+    },
+    applyTemplate(id) {
+      this.templateId = id;
+      const t = this.templates.find(x => x.id === id);
+      if (!t) return;
+      this.totalGb = t.totalGb ? Math.round(t.totalGb / 1073741824 * 100) / 100 : 0;
+      this.setDays(t.expiryDays);
+      this.client.limitIp = t.limitIp || 0;
+      this.client.enable = t.enable !== false;
+      if (t.comment) this.client.comment = t.comment;
+    },
     totalGb: 0,
     days: 0,
     client: {},
@@ -839,6 +865,8 @@
         this.days = 0;
         this.delayedStart = false;
         this.selected = [];
+        this.templateId = undefined;
+        this.loadTemplates();
         this.seedCredentials();
         // A new account inherits everything, so the whole tab starts empty.
         this.limitDown = '';

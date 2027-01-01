@@ -12,7 +12,9 @@
 package service
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -177,7 +179,7 @@ func TestPresetShadowsocks2022(t *testing.T) {
 	if root["method"] != "2022-blake3-aes-128-gcm" {
 		t.Errorf("shadowsocks preset method = %v, want 2022-blake3-aes-128-gcm", root["method"])
 	}
-	if root["key"] == "" {
+	if key, _ := base64.StdEncoding.DecodeString(fmt.Sprint(root["password"])); len(key) != 16 {
 		t.Error("shadowsocks preset has no inbound-level 2022 key")
 	}
 	clients, _ := root["clients"].([]any)
@@ -305,7 +307,7 @@ func TestPresetCatalogEntriesAreSupported(t *testing.T) {
 	seen := map[string]bool{}
 	// Protocols that don't use client accounts (port-forwarding, virtual interface)
 	noClientAccountProtocols := map[model.Protocol]bool{
-		model.Tunnel: true,
+		model.Tunnel:          true,
 		model.Protocol("tun"): true,
 	}
 	for _, p := range s.Presets() {
@@ -608,25 +610,25 @@ func TestPresetAccountsCarrySubId(t *testing.T) {
 		blob      string
 		clientKey string // key in settings JSON for the client/account list
 	}{
-		"vless":         {s.presetVlessSettings(true), "clients"},
-		"hysteria2":     {s.presetHysteriaSettings(), "clients"},
-		"tuic":          {s.presetTuicSettings(), "clients"},
-		"naive":         {s.presetNaiveSettings(), "clients"},
-		"shadowsocks":   {s.presetShadowsocksSettings(), "clients"},
-		"hysteria":      {s.presetHysteriaV1Settings(), "clients"},
-		"anytls":        {s.presetAnyTLSSettings(), "clients"},
-		"wireguard":     {s.presetWireguardSettings(), "wgClients"},
-		"l2tp":          {s.presetL2TPSettings(), "clients"},
-		"pptp":          {s.presetPPTPSettings(), "clients"},
-		"openvpn":       {s.presetOpenVPNSettings(), "clients"},
-		"openconnect":   {s.presetOpenConnectSettings(), "clients"},
-		"sstp":          {s.presetSSTPSettings(), "clients"},
-		"ikev2":         {s.presetIKEv2Settings(), "clients"},
-		"wgc":           {s.presetWGCSettings(), "clients"},
-		"awg":           {s.presetAWGSettings(), "clients"},
-		"gre":           {s.presetGRESettings(), "clients"},
-		"mtproto":       {s.presetMTProtoSettings(), "clients"},
-		"ssh":           {s.presetSSHSettings(), "clients"},
+		"vless":       {s.presetVlessSettings(true), "clients"},
+		"hysteria2":   {s.presetHysteriaSettings(), "clients"},
+		"tuic":        {s.presetTuicSettings(), "clients"},
+		"naive":       {s.presetNaiveSettings(), "clients"},
+		"shadowsocks": {s.presetShadowsocksSettings(), "clients"},
+		"hysteria":    {s.presetHysteriaV1Settings(), "clients"},
+		"anytls":      {s.presetAnyTLSSettings(), "clients"},
+		"wireguard":   {s.presetWireguardSettings(), "wgClients"},
+		"l2tp":        {s.presetL2TPSettings(), "clients"},
+		"pptp":        {s.presetPPTPSettings(), "clients"},
+		"openvpn":     {s.presetOpenVPNSettings(), "clients"},
+		"openconnect": {s.presetOpenConnectSettings(), "clients"},
+		"sstp":        {s.presetSSTPSettings(), "clients"},
+		"ikev2":       {s.presetIKEv2Settings(), "clients"},
+		"wgc":         {s.presetWGCSettings(), "clients"},
+		"awg":         {s.presetAWGSettings(), "clients"},
+		"gre":         {s.presetGRESettings(), "clients"},
+		"mtproto":     {s.presetMTProtoSettings(), "clients"},
+		"ssh":         {s.presetSSHSettings(), "clients"},
 		// Mixed and HTTP use "accounts" with user/pass, not subId
 		// "mixed":        {s.presetMixedSettings(), "accounts"},
 		// "http":         {s.presetHTTPSettings(), "accounts"},

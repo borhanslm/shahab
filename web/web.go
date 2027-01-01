@@ -630,6 +630,9 @@ func (s *Server) startTask() {
 	// check client ips from log file every day
 	s.schedule.AddJob("@daily", job.NewClearLogsJob())
 
+	// keep the audit log within its cap
+	s.schedule.AddFunc("@daily", func() { (&service.AuditService{}).Prune() })
+
 	// Inbound traffic reset jobs
 	// Run every hour
 	s.schedule.AddJob("@hourly", job.NewPeriodicTrafficResetJob("hourly"))
@@ -813,6 +816,8 @@ func (s *Server) Start() (err error) {
 				// parents, and short-lived certificates renew every few days.
 				GetCertificate: certReloader.GetCertificate,
 			}
+			// Hubs enrolled for mutual TLS present a certificate this panel issued.
+			service.AcceptHubCertificates(c)
 			listener = network.NewAutoHttpsListener(listener)
 			listener = tls.NewListener(listener, c)
 			scheme = "https"

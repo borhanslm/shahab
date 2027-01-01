@@ -412,10 +412,15 @@ func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 		listen = "0.0.0.0"
 	}
 	listen = fmt.Sprintf("\"%v\"", listen)
+	// The core has one "hysteria" inbound and reads the version from its settings.
+	protocol := i.Protocol
+	if protocol == Hysteria2 {
+		protocol = Hysteria
+	}
 	return &xray.InboundConfig{
 		Listen:         json_util.RawMessage(listen),
 		Port:           i.Port,
-		Protocol:       string(i.Protocol),
+		Protocol:       string(protocol),
 		Settings:       json_util.RawMessage(i.effectiveSettings()),
 		StreamSettings: json_util.RawMessage(i.StreamSettings),
 		Tag:            i.Tag,
@@ -1111,6 +1116,11 @@ type Node struct {
 	// THIS hub's connection request. Poll flips it on/off as the remote pairing
 	// status changes. Unapproved nodes stay read-only (status polling only).
 	PairingApproved bool `json:"pairingApproved" gorm:"default:false"`
+	// The certificate this node issued to THIS hub and its private key (sealed),
+	// presented on every call once the node has enrolled the hub for mutual TLS.
+	// Never sent to a browser.
+	MtlsCertPem string `json:"-" gorm:"type:text;default:''"`
+	MtlsKeyPem  string `json:"-" gorm:"type:text;default:''"`
 
 	// --- Heartbeat metrics (push-based). The node PANEL pushes these to the hub
 	// every 30s so the hub's dashboard shows live CPU/RAM/Xray state.
@@ -1147,6 +1157,9 @@ type NodePairingRequest struct {
 	// keep listing a hub that was removed long ago. Legacy rows read 0 until
 	// the first sweep adopts them.
 	LastSeen int64 `json:"lastSeen" gorm:"default:0"`
+	// MtlsFingerprint is the SHA-256 of the client certificate this node issued to
+	// the hub. Once set, the hub's writes are refused without that certificate.
+	MtlsFingerprint string `json:"mtlsFingerprint" gorm:"default:''"`
 }
 
 // TableName pins the table name.

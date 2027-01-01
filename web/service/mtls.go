@@ -34,7 +34,7 @@ const mTLSStorageKey = "mTLSKeyPair"
 func (s *SettingService) MTLSGenerate() (*MTLSKeyPair, error) {
 	existing, err := s.MTLSLoad()
 	if err == nil && existing != nil {
-		return existing, nil
+		return s.repairAuthority(existing)
 	}
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -69,6 +69,30 @@ func (s *SettingService) MTLSGenerate() (*MTLSKeyPair, error) {
 	}
 	logger.Info("mTLS keypair generated, subject CN:", hubCN)
 	return kp, nil
+}
+
+// repairAuthority re-issues a stored CA certificate that is not one. Panels before
+// this fix wrote it without the CA flag, so no certificate it signed could be
+// verified; the key is kept and only the certificate around it is made again.
+func (s *SettingService) repairAuthority(kp *MTLSKeyPair) (*MTLSKeyPair, error) {
+	certBlock, _ := pem.Decode(kp.CAcertPem)
+	keyBlock, _ := pem.Decode(kp.PrivatePem)
+	if certBlock == nil || keyBlock == nil {
+		return kp, nil
+	}
+	cert, err := x509.ParseCertificate(certBlock.Bytes)
+	if err != nil || (cert.BasicConstraintsValid && cert.IsCA) {
+		return kp, nil
+	}
+	key, err := x509.ParseECPrivateKey(keyBlock.Bytes)
+	if err != nil {
+		return nil, common.NewError("parsing mTLS EC private key: ", err.Error())
+	}
+	if kp.CAcertPem, err = s.buildSelfSignedCert(key, kp.SubjectCN); err != nil {
+		return nil, err
+	}
+	logger.Info("mTLS CA certificate re-issued: the stored one could not sign")
+	return kp, s.MTLSSave(kp)
 }
 
 // MTLSSave persists the keypair.
@@ -136,6 +160,9 @@ func (s *SettingService) buildSelfSignedCert(priv *ecdsa.PrivateKey, subjectCN s
 		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 		IsCA:        true,
+		// Without this the CA flag is not written into the certificate at all, and
+		// nothing signed by it ever verifies.
+		BasicConstraintsValid: true,
 	}
 
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
@@ -145,52 +172,63 @@ func (s *SettingService) buildSelfSignedCert(priv *ecdsa.PrivateKey, subjectCN s
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil
 }
 
-// SignClientCert issues a node client certificate signed by this panel's CA,
-// for the subject CN named. The node presents it on every mTLS dial and the
-// panel's TLS layer verifies it against the CA bundle.
-//
-// The panel ships the CA + key so the operator CAN build a PKI; the hub still
-// names itself via X-Hub-Name on the wire as before, and the panel's TLS
-// server accepts any cert whose chain reaches the panel's own CA.
-func (s *SettingService) SignClientCert(subjectCN string, ttl time.Duration) ([]byte, error) {
-	kp, err := s.MTLSGenerate()
+// signClientCSR issues a client certificate for the key in csrPEM, signed by this
+// panel's CA. The subject is the name the panel knows the client by, never what
+// the request claims.
+func (s *SettingService) signClientCSR(csrPEM []byte, subjectCN string, ttl time.Duration) (certPEM []byte, fingerprint string, err error) {
+	block, _ := pem.Decode(csrPEM)
+	if block == nil {
+		return nil, "", common.NewError("the certificate request is not PEM")
+	}
+	csr, err := x509.ParseCertificateRequest(block.Bytes)
 	if err != nil {
-		return nil, err
+		return nil, "", common.NewError("parsing the certificate request: ", err.Error())
 	}
-
-	privBlock, _ := pem.Decode(kp.PrivatePem)
-	if privBlock == nil {
-		return nil, common.NewError("parsing mTLS private key: no PEM block")
+	// Proof that the caller holds the key it asks a certificate for.
+	if err := csr.CheckSignature(); err != nil {
+		return nil, "", common.NewError("the certificate request is not signed by its own key: ", err.Error())
 	}
-	priv, err := x509.ParseECPrivateKey(privBlock.Bytes)
+	caCert, caKey, err := s.mtlsAuthority()
 	if err != nil {
-		return nil, common.NewError("parsing mTLS EC private key: ", err.Error())
+		return nil, "", err
 	}
-
-	caBlock, _ := pem.Decode(kp.CAcertPem)
-	if caBlock == nil {
-		return nil, common.NewError("parsing mTLS CA cert: no PEM block")
-	}
-	caCert, err := x509.ParseCertificate(caBlock.Bytes)
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
-		return nil, common.NewError("parsing mTLS CA cert: ", err.Error())
+		return nil, "", err
 	}
-
-	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
-	tmpl := &x509.Certificate{
+	leaf, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: subjectCN, Organization: []string{"vpn-ui"}},
-		NotBefore:    time.Now().Add(-time.Minute),
+		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(ttl),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-	}
-
-	leaf, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &priv.PublicKey, priv)
+	}, caCert, csr.PublicKey, caKey)
 	if err != nil {
-		return nil, common.NewError("signing client cert: ", err.Error())
+		return nil, "", common.NewError("signing client cert: ", err.Error())
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf}), nil
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf}), certFingerprint(leaf), nil
+}
+
+func (s *SettingService) mtlsAuthority() (*x509.Certificate, *ecdsa.PrivateKey, error) {
+	kp, err := s.MTLSGenerate()
+	if err != nil {
+		return nil, nil, err
+	}
+	keyBlock, _ := pem.Decode(kp.PrivatePem)
+	certBlock, _ := pem.Decode(kp.CAcertPem)
+	if keyBlock == nil || certBlock == nil {
+		return nil, nil, common.NewError("the stored mTLS key pair is not PEM")
+	}
+	key, err := x509.ParseECPrivateKey(keyBlock.Bytes)
+	if err != nil {
+		return nil, nil, common.NewError("parsing mTLS EC private key: ", err.Error())
+	}
+	cert, err := x509.ParseCertificate(certBlock.Bytes)
+	if err != nil {
+		return nil, nil, common.NewError("parsing mTLS CA cert: ", err.Error())
+	}
+	return cert, key, nil
 }
 
 // EnsureMtlsCertsInitialized verifies that an mTLS keypair exists and is ready
@@ -209,10 +247,4 @@ func (s *SettingService) MTLSCertBundle() ([]byte, error) {
 		return nil, err
 	}
 	return ca, nil
-}
-
-// GetOrCreateMtlsCert is a back-compat alias for MTLSCertBundle, kept so any
-// caller compiled against the pre-refactor name still resolves.
-func (s *SettingService) GetOrCreateMtlsCert() ([]byte, error) {
-	return s.MTLSCertBundle()
 }

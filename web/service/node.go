@@ -331,6 +331,12 @@ func (s *NodeService) Poll(n *model.Node) (*model.NodeStatus, error) {
 		int(n.OnlineCount),
 		latency,
 	)
+	if err == nil {
+		if approved, known := updates["pairing_approved"].(bool); known {
+			n.PairingApproved = approved
+		}
+		s.EnsureHubEnrolled(n)
+	}
 	// The moment the node's operator approves, make the dedicated federation
 	// inbounds present THERE. Reading first is EnsureFedInbounds' own contract:
 	// an existing vless/vmess inbound is reused, only a missing one is created.
@@ -676,7 +682,7 @@ func SetLastNodeHeartbeat(st *model.NodeStatus) {
 // snapshot, so it is unwrapped here; a bare body is still accepted for
 // compatibility with a node that predates the envelope.
 func fetchNodeStatus(n *model.Node) (*model.NodeStatus, error) {
-	client := &http.Client{Timeout: nodePollTimeout}
+	client := nodeHTTPClient(n)
 	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(n.BaseUrl, "/")+nodeStatusPath, nil)
 	if err != nil {
 		return nil, err
@@ -945,7 +951,7 @@ const (
 // envelope decoded into out when it is non-nil. Transport errors and non-200
 // answers come back as concrete errors the UI can show verbatim.
 func nodeAPIRoundTrip(n *model.Node, method, path string, body any, out any) error {
-	client := &http.Client{Timeout: nodePollTimeout}
+	client := nodeHTTPClient(n)
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)

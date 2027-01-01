@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"os"
 	"regexp"
 	"strconv"
 	"time"
@@ -40,6 +41,7 @@ type XrayAPI struct {
 	StatsServiceClient   *statsService.StatsServiceClient
 	grpcClient           *grpc.ClientConn
 	isConnected          bool
+	localPort            int // 0 for a core on another server
 }
 
 func getRequiredUserString(user map[string]any, key string) (string, error) {
@@ -84,6 +86,7 @@ func (x *XrayAPI) Init(apiPort int) error {
 
 	x.grpcClient = conn
 	x.isConnected = true
+	x.localPort = apiPort
 
 	hsClient := command.NewHandlerServiceClient(conn)
 	ssClient := statsService.NewStatsServiceClient(conn)
@@ -102,6 +105,7 @@ func (x *XrayAPI) Close() {
 	x.HandlerServiceClient = nil
 	x.StatsServiceClient = nil
 	x.isConnected = false
+	x.localPort = 0
 }
 
 // Remote API TLS verification modes. The xray API port is a plain gRPC socket the
@@ -209,6 +213,19 @@ func (x *XrayAPI) AddInbound(inbound []byte) error {
 	if x.HandlerServiceClient == nil {
 		return fmt.Errorf("xray api is not connected")
 	}
+	// The core on this server is a patched build that knows protocols the linked
+	// library does not (tuic, anytls, naive), so its own command builds the message.
+	if x.localPort != 0 {
+		if _, err := os.Stat(GetBinaryPath()); err == nil {
+			if err := coreAPI(x.localPort, "adi", map[string]any{"inbounds": []json.RawMessage{inbound}}); err != nil {
+				return err
+			}
+			if in := parseInbound(inbound); in != nil {
+				rememberInbound(x.localPort, in.Tag, in)
+			}
+			return nil
+		}
+	}
 	client := *x.HandlerServiceClient
 
 	conf := new(conf.InboundDetourConfig)
@@ -225,7 +242,11 @@ func (x *XrayAPI) AddInbound(inbound []byte) error {
 	inboundConfig := command.AddInboundRequest{Inbound: config}
 
 	_, err = client.AddInbound(context.Background(), &inboundConfig)
-
+	if err == nil {
+		if in := parseInbound(inbound); in != nil {
+			rememberInbound(x.localPort, in.Tag, in)
+		}
+	}
 	return err
 }
 
@@ -238,6 +259,9 @@ func (x *XrayAPI) DelInbound(tag string) error {
 	_, err := client.RemoveInbound(context.Background(), &command.RemoveInboundRequest{
 		Tag: tag,
 	})
+	if err == nil {
+		rememberInbound(x.localPort, tag, nil)
+	}
 	return err
 }
 
@@ -411,9 +435,8 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]an
 				CipherType: ssCipherType,
 			})
 		} else {
-			account = serial.ToTypedMessage(&shadowsocks_2022.ServerConfig{
-				Key:   password,
-				Email: userEmail,
+			account = serial.ToTypedMessage(&shadowsocks_2022.Account{
+				Key: password,
 			})
 		}
 	case "hysteria", "hysteria2":

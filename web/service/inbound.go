@@ -1599,7 +1599,22 @@ func normalizeInboundShareAddressStrict(inbound *model.Inbound) error {
 	return nil
 }
 
+// defaultInboundTag names an inbound by where it listens.
+func defaultInboundTag(listen string, port int) string {
+	switch listen {
+	case "", "0.0.0.0", "::", "::0":
+		return fmt.Sprintf("inbound-%v", port)
+	}
+	return fmt.Sprintf("inbound-%v:%v", listen, port)
+}
+
 func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, bool, error) {
+	// An inbound with no tag cannot be addressed in the running core, so every later
+	// change to anything would need a restart that disconnects everybody.
+	if strings.TrimSpace(inbound.Tag) == "" {
+		inbound.Tag = defaultInboundTag(inbound.Listen, inbound.Port)
+	}
+
 	// Fill in every settings key of the protocol's shape the caller left out, then
 	// validate what is left, so a MINIMAL API body (or none at all) creates the same
 	// inbound the panel's own Add form would. Only for the protocols whose settings JSON
@@ -2264,11 +2279,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	oldInbound.Settings = inbound.Settings
 	oldInbound.StreamSettings = inbound.StreamSettings
 	oldInbound.Sniffing = inbound.Sniffing
-	if inbound.Listen == "" || inbound.Listen == "0.0.0.0" || inbound.Listen == "::" || inbound.Listen == "::0" {
-		oldInbound.Tag = fmt.Sprintf("inbound-%v", inbound.Port)
-	} else {
-		oldInbound.Tag = fmt.Sprintf("inbound-%v:%v", inbound.Listen, inbound.Port)
-	}
+	oldInbound.Tag = defaultInboundTag(inbound.Listen, inbound.Port)
 
 	needRestart := false
 	if hasDerivedXrayInbound(oldInbound.Protocol) {

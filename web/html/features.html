@@ -259,7 +259,7 @@
         this.chat.push({ role: 'user', content: text });
         this.chatInput = '';
         this.chatBusy = true;
-        const msg = await HttpUtil.post('/panel/api/features/ai/chat', { messages: this.chat }, { timeout: 90000 });
+        const msg = await HttpUtil.post('/panel/api/features/ai/chat', { messages: JSON.stringify(this.chat) }, { timeout: 90000 });
         this.chatBusy = false;
         if (msg && msg.success && msg.obj) this.chat.push({ role: 'assistant', content: msg.obj.reply });
         else this.chat.push({ role: 'assistant', content: (msg && msg.msg) || 'Error' });

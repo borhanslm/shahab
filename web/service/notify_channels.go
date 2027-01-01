@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -91,9 +94,19 @@ func FanOutNotifyChannels(event WebhookEvent) {
 	}
 }
 
+// SendTestEmail sends a mail with the stored settings and reports what the server
+// said, so a wrong password is seen on the button and not in a log.
+func SendTestEmail() error {
+	n := loadNotifySettings()
+	if n.smtpHost == "" || n.smtpTo == "" {
+		return errors.New("the SMTP host and the recipient are not set")
+	}
+	return n.SendEmail("test.email", "Email notifications are connected.")
+}
+
 func formatNotifyText(event WebhookEvent) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[UniQue] %s", event.Type)
+	fmt.Fprintf(&b, "[Shahab] %s", event.Type)
 	if event.Source != "" {
 		fmt.Fprintf(&b, " (%s)", event.Source)
 	}
@@ -140,14 +153,29 @@ func (n notifySettings) SendEmail(subject, text string) error {
 	if port == 0 {
 		port = 587
 	}
-	addr := fmt.Sprintf("%s:%d", n.smtpHost, port)
+	addr := net.JoinHostPort(n.smtpHost, strconv.Itoa(port))
 	msg := "From: " + from + "\r\n" +
 		"To: " + n.smtpTo + "\r\n" +
-		"Subject: [UniQue] " + subject + "\r\n" +
+		"Subject: [Shahab] " + subject + "\r\n" +
 		"Content-Type: text/plain; charset=utf-8\r\n\r\n" + text + "\r\n"
 
-	c, err := smtp.Dial(addr)
+	// Port 465 speaks TLS from the first byte; every other port starts in the clear
+	// and upgrades. Both get a deadline, since a filtered port never answers.
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	var conn net.Conn
+	var err error
+	if port == 465 {
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr, &tls.Config{ServerName: n.smtpHost, MinVersion: tls.VersionTLS12})
+	} else {
+		conn, err = dialer.Dial("tcp", addr)
+	}
 	if err != nil {
+		return err
+	}
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	c, err := smtp.NewClient(conn, n.smtpHost)
+	if err != nil {
+		conn.Close()
 		return err
 	}
 	defer c.Close()

@@ -59,6 +59,7 @@
 "somethingWentWrong" = "Algo deu errado"
 
 [subscription]
+"mirror" = "Mirror"
 "subId" = "ID da assinatura"
 "downloaded" = "Baixado"
 "uploaded" = "Enviado"
@@ -476,6 +477,8 @@
 "bulkDeleteContent" = "clientes serão excluídos de todos os inbounds que os atendem."
 "comment" = "Comentário"
 "zeroUnlimited" = "0 = ilimitado (unidade: GB)"
+"template" = "Template"
+"templatePick" = "Fill in from a saved template"
 "zeroNoExpiry" = "0 = nunca expira"
 "sameProtocolRefused" = "Um cliente não pode estar em dois inbounds l2tp, pptp ou ikev2 ao mesmo tempo. Esses protocolos compartilham um único daemon que não informa a qual inbound o login pertence, então o cliente seria sempre atendido pelo de menor id."
 "denser" = "Linhas mais compactas"

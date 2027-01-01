@@ -15,17 +15,48 @@ import (
 
 // ---------------------------------------------------------------------------
 // Telegram shop delivery (3.4.0, Zefira Telegram shop parity).
-// ShopDeliver is the single "paid => account exists" path: the Stars
-// handler in the bot and the TetraPay callback both end here, so a plan
-// can never deliver twice-shaped accounts. TetraPay orders are tracked
-// in shop_orders so the gateway callback can be matched and replayed
-// safely (a repeated "paid" callback answers ok without re-minting).
+// ShopSettle is the single "paid => account exists" path: the Stars handler in
+// the bot and the TetraPay callback both end here. Every payment is one row in
+// shop_orders keyed by the provider's own payment id, and the row is claimed
+// before anything is delivered, so a payment reported twice delivers once.
 // ---------------------------------------------------------------------------
 
-// ShopDeliver creates the account a paid plan promises and returns the
-// client's email. The email is derived from the buyer's Telegram id and
-// the plan, so a repeat purchase tops the same account up through the
-// node-provision update path instead of minting a second one.
+const (
+	shopPending    = "pending"
+	shopDelivering = "delivering"
+	shopPaid       = "paid"
+	shopFailed     = "failed"
+)
+
+// ErrShopInProgress answers a payment notice that arrived while the same payment
+// is being delivered.
+var ErrShopInProgress = errors.New("this payment is already being delivered")
+
+// shopGrant works out what the account holds after buying a plan, from what it
+// holds now. Nothing already paid for is lost: days are added to the days left,
+// and the traffic is added to the traffic left. Usage counters are never reset,
+// so the quota is expressed on top of what was used.
+func shopGrant(plan *model.ShopPlan, now time.Time, total, used, expiry int64) (newTotal, newExpiry int64) {
+	nowMs := now.UnixMilli()
+	active := expiry == 0 || expiry > nowMs
+	from := now
+	if expiry > nowMs {
+		from = time.UnixMilli(expiry)
+	}
+	newExpiry = from.AddDate(0, 0, plan.Days).UnixMilli()
+
+	if plan.TotalGb <= 0 {
+		return 0, newExpiry
+	}
+	base := used
+	if active && total > used {
+		base = total
+	}
+	return base + plan.TotalGb, newExpiry
+}
+
+// ShopDeliver creates the account a paid plan promises, or renews the one the
+// buyer already has on it, and returns the account's email.
 func ShopDeliver(planId int, tgUserId int64) (string, error) {
 	plan, err := (&ShopPlanService{}).Get(planId)
 	if err != nil {
@@ -34,17 +65,90 @@ func ShopDeliver(planId int, tgUserId int64) (string, error) {
 	if !plan.Enable {
 		return "", errors.New("plan is disabled")
 	}
+	inbounds := &InboundService{}
 	email := fmt.Sprintf("tg%d_p%d@shop", tgUserId, plan.Id)
-	_, err = (&InboundService{}).NodeAddClient(NodeClientCreate{
+
+	// A new account starts from nothing. Its subscription id is minted here
+	// because the node api path it goes through leaves it empty, and the link the
+	// buyer is sent is built from it.
+	total, expiry := shopGrant(plan, time.Now(), 0, 0, time.Now().UnixMilli())
+	subId := presetRandomID(16)
+	if traffic, client, lookupErr := inbounds.GetClientByEmail(email); lookupErr == nil && client != nil {
+		var used int64
+		if traffic != nil {
+			used = traffic.Up + traffic.Down
+		}
+		total, expiry = shopGrant(plan, time.Now(), client.TotalGB, used, client.ExpiryTime)
+		if client.SubID != "" {
+			subId = client.SubID // the link the customer already holds keeps working
+		}
+	}
+	enable := true
+	if _, err = inbounds.NodeAddClient(NodeClientCreate{
 		InboundId:  plan.InboundId,
 		Email:      email,
-		TotalGb:    plan.TotalGb,
-		ExpireDays: plan.Days,
-	})
-	if err != nil {
+		TotalGb:    total,
+		ExpiryTime: expiry,
+		Enable:     &enable,
+		Plan:       NodeClientPlan{SubId: subId, TgId: tgUserId},
+	}); err != nil {
 		return "", err
 	}
 	return email, nil
+}
+
+// shopClaim moves one order into delivery. Only one caller can win it, which is
+// what makes a repeated or simultaneous payment notice harmless.
+func shopClaim(orderId int) (bool, error) {
+	res := database.GetDB().Model(&model.ShopOrder{}).
+		Where("id = ? AND status IN ?", orderId, []string{shopPending, shopFailed}).
+		Update("status", shopDelivering)
+	return res.RowsAffected == 1, res.Error
+}
+
+// ShopSettle delivers one paid order. fresh is false when it had been delivered
+// before, so the caller does not tell the buyer a second time.
+func ShopSettle(order *model.ShopOrder) (email string, fresh bool, err error) {
+	db := database.GetDB()
+	won, err := shopClaim(order.Id)
+	if err != nil {
+		return "", false, err
+	}
+	if !won {
+		var current model.ShopOrder
+		if err := db.First(&current, order.Id).Error; err != nil {
+			return "", false, err
+		}
+		if current.Status == shopPaid {
+			return current.Email, false, nil
+		}
+		return "", false, ErrShopInProgress
+	}
+	email, err = ShopDeliver(order.PlanId, order.TgUserId)
+	if err != nil {
+		db.Model(&model.ShopOrder{}).Where("id = ?", order.Id).Update("status", shopFailed)
+		return "", false, err
+	}
+	err = db.Model(&model.ShopOrder{}).Where("id = ?", order.Id).Updates(map[string]any{
+		"status": shopPaid, "email": email, "paid_at": time.Now().UnixMilli(),
+	}).Error
+	return email, true, err
+}
+
+// ShopStarsPaid records and delivers one Telegram Stars payment, keyed by
+// Telegram's charge id.
+func ShopStarsPaid(planId int, tgUserId int64, chargeId string) (string, bool, error) {
+	if chargeId == "" {
+		return "", false, errors.New("the payment carries no charge id")
+	}
+	order := model.ShopOrder{}
+	err := database.GetDB().Where(model.ShopOrder{InvoiceId: "stars:" + chargeId}).
+		Attrs(model.ShopOrder{PlanId: planId, TgUserId: tgUserId, Status: shopPending, CreatedAt: time.Now().UnixMilli()}).
+		FirstOrCreate(&order).Error
+	if err != nil {
+		return "", false, err
+	}
+	return ShopSettle(&order)
 }
 
 // TetraPayCreateInvoice opens a checkout at the configured gateway and
@@ -87,7 +191,7 @@ func TetraPayCreateInvoice(plan *model.ShopPlan, tgUserId int64) (string, error)
 	}
 	row := &model.ShopOrder{
 		PlanId: plan.Id, TgUserId: tgUserId, InvoiceId: out.Id,
-		Status: "pending", CreatedAt: time.Now().UnixMilli(),
+		Status: shopPending, CreatedAt: time.Now().UnixMilli(),
 	}
 	if err := database.GetDB().Create(row).Error; err != nil {
 		return "", err
@@ -95,22 +199,21 @@ func TetraPayCreateInvoice(plan *model.ShopPlan, tgUserId int64) (string, error)
 	return out.Url, nil
 }
 
-// TetraPayMarkPaid settles one invoice: idempotent delivery.
+// TetraPayMarkPaid settles one invoice and tells the buyer in Telegram.
 func TetraPayMarkPaid(invoiceId string) (string, error) {
-	db := database.GetDB()
 	var order model.ShopOrder
-	if err := db.Where("invoice_id = ?", invoiceId).First(&order).Error; err != nil {
+	if invoiceId == "" || strings.HasPrefix(invoiceId, "stars:") ||
+		database.GetDB().Where("invoice_id = ?", invoiceId).First(&order).Error != nil {
 		return "", errors.New("order not found")
 	}
-	if order.Status == "paid" {
-		return order.Email, nil
-	}
-	email, err := ShopDeliver(order.PlanId, order.TgUserId)
+	email, fresh, err := ShopSettle(&order)
 	if err != nil {
 		return "", err
 	}
-	err = db.Model(&model.ShopOrder{}).Where("id = ?", order.Id).Updates(map[string]any{
-		"status": "paid", "email": email, "paid_at": time.Now().UnixMilli(),
-	}).Error
-	return email, err
+	if fresh {
+		// Off the gateway's request: a slow Telegram must not make it time out and
+		// report the payment again.
+		go (&Tgbot{}).notifyShopDelivered(order.TgUserId, email)
+	}
+	return email, nil
 }

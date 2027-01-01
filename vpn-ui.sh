@@ -160,7 +160,7 @@ ssl_cf_token() {
     # the environment stays out of /proc/<pid>/cmdline, which is world-readable.
     # Cloudflare's own refusal ("Invalid API Token") is printed on its stderr.
     local verdict=""
-    if ! verdict="$("$BIN" cf verify)"; then
+    if ! verdict="$(ssl_run 60 "$BIN" cf verify)"; then
         warn "Cloudflare did not accept that token. Check the two permissions above, and that it has not expired."
         CF_Token=""
         return 1
@@ -187,7 +187,7 @@ ssl_cf_domain() {
 
     msg "Reading the domains this token can see"
     local zones=""
-    if ! zones="$("$BIN" cf zones)"; then
+    if ! zones="$(ssl_run 60 "$BIN" cf zones)"; then
         warn "could not list the token's domains. It needs 'Zone : Zone : Read' on at least one zone."
         return 1
     fi
@@ -459,8 +459,8 @@ ssl_install_bundled_acme() {
     fi
 
     local acmedir; acmedir="$(mktemp -d)"
-    if "$BIN" install-acme "$acmedir/acme.sh" >/dev/null 2>&1 && [[ -s "$acmedir/acme.sh" ]]; then
-        ( cd "$acmedir" && sh ./acme.sh "${args[@]}" ) >/dev/null 2>&1 || true
+    if "$BIN" install-acme "$acmedir/acme.sh" </dev/null >/dev/null 2>&1 && [[ -s "$acmedir/acme.sh" ]]; then
+        ( cd "$acmedir" && ssl_run 120 sh ./acme.sh "${args[@]}" ) >/dev/null 2>&1 || true
     fi
     rm -rf "$acmedir"
     [[ -x "$HOME/.acme.sh/acme.sh" ]]
@@ -473,8 +473,67 @@ ssl_install_bundled_acme() {
 # the first match, acme.sh then dies of SIGPIPE, and under `set -o pipefail` that
 # turns a successful probe into a failed one.
 ssl_acme_has_profile() {
-    local help; help="$("$1" --help 2>&1 || true)"
+    local help; help="$(ssl_run 30 "$1" --help 2>&1 || true)"
     [[ "$help" == *"--cert-profile"* ]]
+}
+
+# Run one command of the certificate step for at most $1 seconds.
+#
+# The step used to be able to hang an install for good: apt waiting for a lock, or
+# acme.sh waiting for a Let's Encrypt that is not reachable from this network. And
+# under `curl ... | sudo bash` a child that read its stdin swallowed the rest of the
+# installer itself, which then ended without a word. So every command here gets a
+# limit and an empty stdin.
+#
+# It runs in the background and is waited for, because `wait` is what Ctrl-C can
+# interrupt: pressing it skips the certificate and the install goes on.
+SSL_SKIP=""
+ssl_run() {
+    local limit="$1" pid rc=0; shift
+    [[ -z "$SSL_SKIP" ]] || return 130
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -k 10 "$limit" "$@" </dev/null &
+    else
+        "$@" </dev/null &
+    fi
+    pid=$!
+    wait "$pid" || rc=$?
+    if [[ -n "$SSL_SKIP" ]]; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        return 130
+    fi
+    if (( rc == 124 || rc == 137 )); then
+        warn "gave up after ${limit} seconds: $(basename "$1")"
+    fi
+    return "$rc"
+}
+
+# Can this server reach Let's Encrypt at all? Asked before anything is installed or
+# waited for, since from some networks the answer is no and always will be.
+ssl_ca_reachable() {
+    local url="https://acme-v02.api.letsencrypt.org/directory"
+    if command -v curl >/dev/null 2>&1; then
+        ssl_run 40 curl -fsS -o /dev/null --connect-timeout 10 --max-time 15 --retry 1 "$url" 2>/dev/null
+    else
+        ssl_run 40 wget -q -O /dev/null --timeout=15 --tries=2 "$url" 2>/dev/null
+    fi
+}
+
+# The public entry point: whatever happens inside, the caller gets its shell back
+# with Ctrl-C working as before.
+obtain_letsencrypt_cert() {
+    local rc=0
+    SSL_SKIP=""
+    trap 'SSL_SKIP=1' INT
+    ssl_obtain || rc=$?
+    trap - INT
+    if [[ -n "$SSL_SKIP" ]]; then
+        printf '\n'
+        warn "the certificate step was skipped (Ctrl-C)."
+        rc=1
+    fi
+    return "$rc"
 }
 
 # Obtain a REAL certificate (Let's Encrypt via acme.sh) and point the panel's HTTPS
@@ -490,7 +549,7 @@ ssl_acme_has_profile() {
 # on any failure it warns and leaves the panel's current TLS untouched (returns
 # non-zero). Callers guard with `|| ...` so set -e is suspended inside; unguarded
 # failures won't abort deploy.
-obtain_letsencrypt_cert() {
+ssl_obtain() {
     # The challenge is chosen FIRST because it decides what has to be asked for: a
     # token and a zone, or a domain that already points at this box. Presets win, so
     # an unattended DEPLOY_DOMAIN install behaves exactly as it always has.
@@ -544,6 +603,13 @@ obtain_letsencrypt_cert() {
     command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || \
         { warn "need curl or wget for acme.sh, skipping real SSL."; return 1; }
 
+    act "this can take a few minutes; Ctrl-C skips the certificate and carries on"
+    msg "Checking that Let's Encrypt is reachable"
+    if ! ssl_ca_reachable; then
+        [[ -n "$SSL_SKIP" ]] || warn "this server cannot reach Let's Encrypt (common on servers in Iran), so no certificate can be issued from here. Skipping real SSL."
+        return 1
+    fi
+
     # acme.sh standalone binds :80. Warn (don't fail) if it's already taken. The
     # DNS-01 path never touches the port, so the warning would only mislead there.
     if [[ "$SSL_METHOD" == "manual" || "$SSL_METHOD" == "ip" ]] && command -v ss >/dev/null 2>&1 && \
@@ -564,7 +630,7 @@ obtain_letsencrypt_cert() {
     else
         msg "Ensuring acme.sh dependencies (cron + standalone server)"
     fi
-    "$BIN" acme-deps 2>&1 | sed 's/^/  /' || true
+    ssl_run 600 "$BIN" acme-deps || true
 
     local ACME="$HOME/.acme.sh/acme.sh"
     if ! [[ -x "$ACME" ]]; then
@@ -584,9 +650,9 @@ obtain_letsencrypt_cert() {
                 # to vanish, not become an empty positional the installer then parses.
                 local acct; acct="$(ssl_account_email)"
                 if command -v curl >/dev/null 2>&1; then
-                    curl -fsSL https://get.acme.sh | sh -s ${acct:+email="$acct"} >/dev/null 2>&1 || true
+                    curl -fsSL --connect-timeout 15 --max-time 90 https://get.acme.sh | sh -s ${acct:+email="$acct"} >/dev/null 2>&1 || true
                 elif command -v wget >/dev/null 2>&1; then
-                    wget -qO- https://get.acme.sh | sh -s ${acct:+email="$acct"} >/dev/null 2>&1 || true
+                    wget -qO- --timeout=30 --tries=2 https://get.acme.sh | sh -s ${acct:+email="$acct"} >/dev/null 2>&1 || true
                 fi
                 ACME="$HOME/.acme.sh/acme.sh"
             fi
@@ -608,7 +674,7 @@ obtain_letsencrypt_cert() {
         fi
     fi
 
-    "$ACME" --set-default-ca --server letsencrypt >/dev/null 2>&1 || true
+    ssl_run 60 "$ACME" --set-default-ca --server letsencrypt >/dev/null 2>&1 || true
 
     # One issuance, two challenges. $DOMAIN is always the FIRST -d, which is the name
     # acme.sh calls the certificate: everything below (the fullchain check, the
@@ -669,7 +735,8 @@ obtain_letsencrypt_cert() {
 
     msg "Issuing Let's Encrypt certificate for ${DOMAIN}${WILDCARD_SAN:+ + $WILDCARD_SAN} (${challenge})"
     # RSA-2048 for the widest client trust (legacy Windows SSTP included).
-    if ! "$ACME" "${issue_args[@]}" --keylength 2048; then
+    if ! ssl_run 420 "$ACME" "${issue_args[@]}" --keylength 2048; then
+        [[ -z "$SSL_SKIP" ]] || return 1
         # acme returns non-zero for two very different reasons and only one is fatal:
         #   - an existing cert is still valid ("skip") -> a real chain IS on disk, proceed;
         #   - issuance FAILED, e.g. the HTTP-01 check timed out because Let's Encrypt
@@ -707,14 +774,14 @@ obtain_letsencrypt_cert() {
     # is nothing to do. Safe to hardcode because this script is EMBEDDED in the binary
     # it drives (see the header), so a menu offering this can never be paired with a
     # panel that lacks the reloader.
-    "$ACME" --install-cert -d "$DOMAIN" \
+    ssl_run 120 "$ACME" --install-cert -d "$DOMAIN" \
         --key-file       "$CERT_DIR/privkey.pem" \
         --fullchain-file "$CERT_DIR/fullchain.pem" \
         --reloadcmd      "true" \
         || { warn "acme.sh install-cert failed, skipping real SSL."; return 1; }
 
     # Point the panel's web server (and subscription server) at the real cert.
-    "$BIN" cert -webCert "$CERT_DIR/fullchain.pem" -webCertKey "$CERT_DIR/privkey.pem" >/dev/null 2>&1 \
+    ssl_run 60 "$BIN" cert -webCert "$CERT_DIR/fullchain.pem" -webCertKey "$CERT_DIR/privkey.pem" >/dev/null 2>&1 \
         || { warn "applying cert to panel failed."; return 1; }
     ok "real certificate installed for ${DOMAIN}${WILDCARD_SAN:+ + $WILDCARD_SAN}"
     return 0

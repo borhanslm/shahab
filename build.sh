@@ -383,7 +383,7 @@ mkdir -p "$OUT_DIR"
 # "origin" is whatever the CLONE was pointed at, which in this project is NOT
 # always the repository that publishes the release. A binary stamped with the
 # wrong repo downloads its updates from the wrong place.
-UPSTREAM_REPO="Miladizadpanah/UniQue"
+UPSTREAM_REPO="borhanslm/shahab"
 STAMP_REPO="${VPNUI_REPO:-}"
 if [[ -z "$STAMP_REPO" ]]; then
     # Derive owner/name from the origin remote: strip the scheme+host prefixes

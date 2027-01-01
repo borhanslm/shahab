@@ -5,7 +5,7 @@ name: Release
 #
 # deploy.sh and the panel's own in-app updater detect the host CPU and download
 # the matching asset by NAME from
-#   https://github.com/Miladizadpanah/UniQue/releases/latest/download/vpn-ui-<arch>
+#   https://github.com/borhanslm/shahab/releases/latest/download/vpn-ui-<arch>
 # (amd64, arm64, arm, riscv64, ppc64le, s390x), so the files uploaded here must
 # keep exactly those names. Cut a release by tagging:
 #
@@ -349,6 +349,10 @@ jobs:
           gh release edit "$tag" --draft=false --latest \
             || gh release edit "$tag" --draft=false \
             || true
+          # The digest deploy.sh and the in-panel updater check the download against.
+          # Uploaded first: a binary must never be visible without it.
+          ( cd build/out && sha256sum "vpn-ui-$ARCH" > "vpn-ui-$ARCH.sha256" )
+          gh release upload "$tag" "build/out/vpn-ui-$ARCH.sha256" --clobber
           gh release upload "$tag" "build/out/vpn-ui-$ARCH" --clobber
           gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx "vpn-ui-$ARCH" \
             || { echo "::error::release $tag does not carry vpn-ui-$ARCH after upload"; exit 1; }

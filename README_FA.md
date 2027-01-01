@@ -1,12 +1,12 @@
-[English](/README.md) | [فارسی](/README_FA.md) | [العربية](/README_AR.md) | [中文](/README_ZH.md) | [Español](/README_ES.md) | [Русский](/README_RU.md) | [Türkçe](/README_TR.md)
+# شهاب
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Sir-MmD/vpn-ui/refs/heads/main/media/logo.png" alt="VPN-UI Logo" width="260">
-</p>
+[English](README.md)
 
-این پروژه، یک نسخه‌ی ارتقایافته از پنل **[3X-UI](https://github.com/MHSanaei/3x-ui)** (نسخه‌ی 2.9.3) هستش.  هدف این پروژه اضافه کردن پروتکل های مختلف و راه اندازی بصورت یک پنل جامعه با پشتیبانی از قابلیت های **Xray-core**  هستش
+پنل فروش و مدیریت کانفیگ، بر پایه‌ی Xray-core، با موتور تانل رمزدار اختصاصی بین سرورها.
 
-![نمای کلی](https://raw.githubusercontent.com/Sir-MmD/vpn-ui/refs/heads/main/media/overview.png)
+> در حال توسعه است. مدیریت تانل و ساخت همه‌ی کانفیگ‌ها با یک دکمه هنوز کامل نشده و تا وقتی اولین نسخه منتشر نشود، دستور نصب کار نمی‌کند.
+
+این پنل نسخه‌ی تغییریافته‌ی [UniQue](https://github.com/Miladizadpanah/UniQue) است که خودش بر پایه‌ی [vpn-ui](https://github.com/Sir-MmD/vpn-ui) و [3x-ui](https://github.com/MHSanaei/3x-ui) ساخته شده؛ با مجوز [GPL v3](LICENSE).
 
 ## پروتکل‌های جدید
 
@@ -70,7 +70,7 @@
 ## نصب پنل
 
 ```bash
-curl -Ls https://raw.githubusercontent.com/Miladizadpanah/UniQue/refs/heads/main/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/borhanslm/shahab/main/install.sh | sudo bash
 ```
 
 ## حذف پنل
@@ -199,13 +199,13 @@ flowchart TB
 ## کامپایل از سورس
 
 ```bash
-git clone https://github.com/Sir-MmD/vpn-ui.git && cd vpn-ui
+git clone --recurse-submodules https://github.com/borhanslm/shahab.git && cd shahab
 ./build.sh
 ```
 
 ## تست E2E
 
-![تست E2E](https://raw.githubusercontent.com/Sir-MmD/vpn-ui/refs/heads/main/media/test_unit.png)
+![تست E2E](media/test_unit.png)
 
 یک تست **E2E** کامل با Python داخل فولدر `test_unit` برای این پروژه طراحی شده که می‌تونید ازش استفاده کنید. مراحلش این‌طوریه:
 
@@ -252,19 +252,3 @@ git clone https://github.com/Sir-MmD/vpn-ui.git && cd vpn-ui
 ```bash
 sudo ./run.sh --only ubuntu-24
 ```
-
-## دونیت
-
-🔹USDC-Polygon: ```0xdC2Ab962954e8fA1502C44656c5A32CF2979568C```
-
-🔹USDT-BEP20: ```0xdC2Ab962954e8fA1502C44656c5A32CF2979568C```
-
-🔹USDT-TRC20: ```TXEhckDXtdLGAjP5PZXfNnQjPHzEVTcBmR```
-
-🔹TRX: ```TXEhckDXtdLGAjP5PZXfNnQjPHzEVTcBmR```
-
-🔹LTC: ```ltc1qmapmnuf6cq9x679nmu0k4uyq779mxxcwnkgdll```
-
-🔹BTC: ```bc1q62w7lyndzndsp74vj4dsayvun8xnapzq6hx5ea```
-
-🔹ETH: ```0xdC2Ab962954e8fA1502C44656c5A32CF2979568C```

@@ -349,6 +349,7 @@ func (p *process) Start() (err error) {
 
 	p.refreshVersion()
 	p.refreshAPIPort()
+	forgetInbounds(p.apiPort)
 
 	return nil
 }

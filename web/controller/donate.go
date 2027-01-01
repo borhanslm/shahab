@@ -19,8 +19,6 @@ type DonateEntry struct {
 // send the native coin instead of the token the panel accepts. The TRC20 wallet
 // is still reachable — as USDT-TRC20 — so nothing is lost by dropping the bare
 // label, and a donor can no longer pick the wrong asset.
-var donateAddresses = []DonateEntry{
-	{"USDT-BEP20", "0xC26dbBB64eA5AD8BfF1cFa6063eEC2660bD8167d"},
-	{"USDT-TRC20", "TPdzJd2N13ziufwsYtroD5GsWPJ5ca65bC"},
-	{"USDT-ERC20", "0xC26dbBB64eA5AD8BfF1cFa6063eEC2660bD8167d"},
-}
+//
+// Empty for now, and while it is the dashboard shows no donate button at all.
+var donateAddresses = []DonateEntry{}

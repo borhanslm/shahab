@@ -61,6 +61,7 @@
 [subscription]
 "copyLink" = "نسخ رابط الاشتراك"
 "subId" = "معرّف الاشتراك"
+"mirror" = "Mirror"
 "downloaded" = "التنزيل"
 "uploaded" = "الرفع"
 "totalQuota" = "الحصة الإجمالية"
@@ -496,6 +497,8 @@
 "bulkDeleteContent" = "عميل سيتم حذفهم من كل إدخال يخدمهم."
 "comment" = "تعليق"
 "zeroUnlimited" = "0 = غير محدود (الوحدة: جيجابايت)"
+"template" = "Template"
+"templatePick" = "Fill in from a saved template"
 "zeroNoExpiry" = "0 = بدون انتهاء"
 "sameProtocolRefused" = "لا يمكن أن يكون العميل على إدخالين من نوع l2tp أو pptp أو ikev2 في نفس الوقت. هذه البروتوكولات تشترك في خدمة واحدة لا تحدد الإدخال الذي ينتمي إليه تسجيل الدخول، لذلك سيتم خدمة العميل دائما من الإدخال ذي المعرف الأصغر."
 "denser" = "صفوف أكثر تقاربا"

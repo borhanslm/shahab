@@ -59,6 +59,7 @@
 "somethingWentWrong" = "發生錯誤"
 
 [subscription]
+"mirror" = "Mirror"
 "subId" = "訂閱 ID"
 "downloaded" = "已下載"
 "uploaded" = "已上傳"
@@ -476,6 +477,8 @@
 "bulkDeleteContent" = "個客戶端將從所有為其提供服務的入站中刪除。"
 "comment" = "評論"
 "zeroUnlimited" = "0 = 無限制（單位：GB）"
+"template" = "Template"
+"templatePick" = "Fill in from a saved template"
 "zeroNoExpiry" = "0 = 永不過期"
 "sameProtocolRefused" = "同一個客戶端不能同時位於兩個 l2tp、pptp 或 ikev2 入站中。這些協議共用一個守護行程，無法分辨登入屬於哪個入站，因此該客戶端將永遠由 id 較小的入站提供服務。"
 "denser" = "更緊湊的列"

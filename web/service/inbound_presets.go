@@ -296,6 +296,11 @@ func (s *InboundService) PresetInbound(preset InboundPreset, remark string) (*mo
 	// measurably connect best. Built BEFORE the port is picked because the
 	// transport decides which socket family the port has to be free on.
 	s.fillPresetDefaults(inbound, preset)
+	// Saved the way the form saves it, or the form could not open it again: one
+	// protocol, whose settings say version 2.
+	if inbound.Protocol == model.Hysteria2 {
+		inbound.Protocol = model.Hysteria
+	}
 
 	// The preset seeds `starter` exactly like the Add form does, so a second
 	// preset must not carry a second credential: render the entry from the
@@ -329,6 +334,7 @@ func (s *InboundService) PresetInbound(preset InboundPreset, remark string) (*mo
 		// AddInbound may have normalized parts of the row before failing; the
 		// next attempt re-derives the port only, so the settings stand.
 		inbound.Port = 0
+		inbound.Tag = ""
 	}
 	return nil, false, err
 }
@@ -649,21 +655,17 @@ func (s *InboundService) presetShadowsocksSettings() string {
 	// The 2022 family: an inbound-level 2022 key for the server and a per-user
 	// PSK for each account. 2022-blake3-aes-128-gcm takes a 16-byte key
 	// (base64-32 chars), which is what the user key minter below emits.
-	key, err := s.preset2022Key(16)
-	if err != nil {
-		logger.Warning("Shadowsocks preset 2022 key generation failed; using static key:", err)
-		key = "AAAAAAAABBBBAAAACCCCCC=="
-	}
 	clients := []map[string]any{
 		presetClient(func(c map[string]any) {
 			c["password"] = preset2022KeyB64(16)
 		}),
 	}
 	return presetJSON(map[string]any{
-		"method":  "2022-blake3-aes-128-gcm",
-		"key":     key,
-		"network": "tcp",
-		"clients": clients,
+		"method": "2022-blake3-aes-128-gcm",
+		// The server's own key; the core calls it "password".
+		"password": preset2022KeyB64(16),
+		"network":  "tcp,udp",
+		"clients":  clients,
 	})
 }
 

@@ -7,10 +7,10 @@ set -euo pipefail
 # download here — and the in-panel updater in web/service/panelupdate.go — resolves
 # to this same owner/name pair.
 #
-# The UniQue repo is the primary deploy target: the curl one-liner in the README
-# and install.sh both fetch from UniQue/main, so deploy.sh must download the
-# binary from UniQue releases.
-REPO="${VPNUI_REPO:-Miladizadpanah/UniQue}"
+# The Shahab repo is the primary deploy target: the curl one-liner in the README
+# and install.sh both fetch from its main branch, so deploy.sh must download the
+# binary from its releases.
+REPO="${VPNUI_REPO:-borhanslm/shahab}"
 
 # The release asset and the on-disk binary name both carry the architecture, so
 # this host installs the build compiled for ITS processor — x86-64, ARM64,
@@ -359,6 +359,34 @@ if command -v file >/dev/null 2>&1; then
 else
     [[ "$(head -c4 "$tmp")" == $'\x7fELF' ]] || die "downloaded file is not an ELF binary."
 fi
+
+# The file must be byte for byte the one that was released: a truncated transfer or
+# a proxy's copy is still an ELF. The digest is the .sha256 published beside the
+# binary or, for a release older than that file, the one GitHub records for the asset.
+fetch_text() {
+    if [[ "$DL" == "curl" ]]; then curl -fsSL --retry 2 --max-time 30 "$1" 2>/dev/null
+    else wget -qO- --tries=2 --timeout=30 "$1" 2>/dev/null; fi
+}
+expected_sha256() {
+    local sum="" api="https://api.github.com/repos/$REPO/releases/latest"
+    sum="$(fetch_text "$DL_URL.sha256" | grep -oiE '^[0-9a-f]{64}' | head -n1)" || sum=""
+    if [[ -z "$sum" ]]; then
+        [[ -n "$VERSION" ]] && api="https://api.github.com/repos/$REPO/releases/tags/v${VERSION#v}"
+        sum="$(fetch_text "$api" | tr -d '\n' | sed 's/"url":/\n/g' \
+               | grep -E "\"name\": *\"$ASSET\"" \
+               | grep -oE '"digest": *"sha256:[0-9a-f]{64}"' | grep -oE '[0-9a-f]{64}' | head -n1)" || sum=""
+    fi
+    printf '%s' "${sum,,}"
+}
+if [[ "${VPNUI_SKIP_VERIFY:-0}" == "1" ]]; then
+    warn "VPNUI_SKIP_VERIFY=1: the download is NOT verified"
+else
+    want="$(expected_sha256)"
+    [[ -n "$want" ]] || die "no published SHA-256 found for $ASSET, so the download cannot be verified. Nothing was installed. (VPNUI_SKIP_VERIFY=1 installs it anyway.)"
+    have="$(sha256sum "$tmp" | cut -d' ' -f1)"
+    [[ "$have" == "$want" ]] || die "SHA-256 mismatch for $ASSET (published $want, downloaded $have). Nothing was installed."
+    ok "verified SHA-256 ${have:0:16}..."
+fi
 ok "downloaded $(fmt_bytes "$DL_BYTES") in $(fmt_time "$DL_SECS")  (avg $(fmt_bytes "$DL_RATE")/s)"
 
 # The panel's systemd unit name, resolved LAZILY (once per call) rather than pinned
@@ -534,13 +562,23 @@ if [[ "$MODE" == "install" ]]; then
     esac
 
     # Enable the chosen cert BEFORE --random so the randomized run sees the TLS
-    # setting and prints an https:// URL. A failed Let's Encrypt attempt falls back
-    # to plain HTTP rather than aborting the whole install.
+    # setting and prints an https:// URL.
     if [[ "$tls_choice" == "selfsign" ]]; then
         msg "Generating self-signed TLS certificate (HTTPS)"
-        "$DEST" cert -selfsign
+        "$DEST" cert -selfsign </dev/null || { warn "could not make the certificate, continuing with HTTP."; tls_choice="http"; }
     elif [[ "$tls_choice" == "letsencrypt" ]]; then
-        obtain_letsencrypt_cert || tls_choice="http"
+        # Whatever goes wrong with the real certificate, the install goes on. It falls
+        # back to a self-signed one rather than to plain HTTP: whoever asked for HTTPS
+        # should not end up sending the panel's password in the clear.
+        if ! obtain_letsencrypt_cert; then
+            msg "No real certificate this time, using a self-signed one (HTTPS)"
+            if "$DEST" cert -selfsign </dev/null; then
+                tls_choice="selfsign"
+                act "get a real one later, without reinstalling:  ${TEAL}vpn-ui ssl${R}"
+            else
+                tls_choice="http"
+            fi
+        fi
     fi
 
     # Panel login / access: randomize everything (default) or enter custom values.

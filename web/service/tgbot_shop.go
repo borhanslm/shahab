@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/mhsanaei/3x-ui/v2/logger"
 
 	"github.com/mymmrac/telego"
 	tu "github.com/mymmrac/telego/telegoutil"
@@ -129,7 +131,7 @@ func (t *Tgbot) HandleBuyTetraCommand(chatId, fromId int64, arg string) {
 }
 
 // HandleShopPayment delivers a paid Stars invoice.
-func (t *Tgbot) HandleShopPayment(chatId int64, payload string, fromId int64) {
+func (t *Tgbot) HandleShopPayment(chatId int64, payload, chargeId string, fromId int64) {
 	parts := strings.Split(payload, ":")
 	if len(parts) != 3 || parts[0] != "shop" {
 		return
@@ -138,12 +140,41 @@ func (t *Tgbot) HandleShopPayment(chatId int64, payload string, fromId int64) {
 	if err != nil {
 		return
 	}
-	email, err := ShopDeliver(planId, fromId)
+	email, fresh, err := ShopStarsPaid(planId, fromId, chargeId)
+	if errors.Is(err, ErrShopInProgress) {
+		return
+	}
 	if err != nil {
 		t.SendMsgToTgbot(chatId, "Payment received but delivery failed: "+err.Error()+" — contact the admin.")
 		return
 	}
+	if fresh {
+		t.notifyShopDelivered(chatId, email)
+	}
+}
+
+// notifyShopDelivered sends the buyer their account.
+func (t *Tgbot) notifyShopDelivered(chatId int64, email string) {
+	if bot == nil || !t.IsRunning() {
+		logger.Warning("shop: the bot is not running, so", chatId, "was not told about", email)
+		return
+	}
 	t.SendMsgToTgbot(chatId, "✅ Payment complete! Your account: "+email)
 	t.sendClientSubLinks(chatId, email)
-	_ = time.Now()
+}
+
+// shopCheckoutOk decides a Stars checkout at the last moment it can be refused.
+// After this Telegram takes the money, so a plan that was switched off or
+// re-priced since the invoice was sent is turned down here.
+func shopCheckoutOk(payload string, amount int) bool {
+	parts := strings.Split(payload, ":")
+	if !shopEnabled() || len(parts) != 3 || parts[0] != "shop" {
+		return false
+	}
+	id, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return false
+	}
+	plan, err := (&ShopPlanService{}).Get(id)
+	return err == nil && plan.Enable && plan.PriceStars == amount
 }

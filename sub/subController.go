@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/base64"
 	"fmt"
+	"html/template"
 	"strconv"
 	"strings"
 
@@ -25,17 +26,17 @@ func expandSubPagePlaceholders(tmpl string, page PageData, subs []string) string
 		remaining = "∞"
 	}
 	repl := map[string]string{
-		"{USER}":       page.SId,
-		"{REMAINING}":  remaining,
-		"{TOTAL}":      page.Total,
-		"{USED}":       page.Used,
-		"{UPLOAD}":     page.Upload,
-		"{DOWNLOAD}":   page.Download,
-		"{EXPIRE}":     fmt.Sprintf("%d", page.Expire),
-		"{SUB_URL}":    page.SubUrl,
-		"{SUB_JSON}":   page.SubJsonUrl,
-		"{SUB_CLASH}":  page.SubClashUrl,
-		"{BASE_URL}":   page.Host,
+		"{USER}":      page.SId,
+		"{REMAINING}": remaining,
+		"{TOTAL}":     page.Total,
+		"{USED}":      page.Used,
+		"{UPLOAD}":    page.Upload,
+		"{DOWNLOAD}":  page.Download,
+		"{EXPIRE}":    fmt.Sprintf("%d", page.Expire),
+		"{SUB_URL}":   page.SubUrl,
+		"{SUB_JSON}":  page.SubJsonUrl,
+		"{SUB_CLASH}": page.SubClashUrl,
+		"{BASE_URL}":  page.Host,
 	}
 	out := tmpl
 	for k, v := range repl {
@@ -51,19 +52,10 @@ func expandSubPagePlaceholders(tmpl string, page PageData, subs []string) string
 	// Subscription balancer mirrors + Happ import link (3.4.0): the
 	// operator's mirror sub bases, rendered as extra subscription URLs
 	// for the same sub id, and a happ:// import link when enabled.
-	balancers, happ := "", ""
-	if st, err := (&service.SettingService{}).GetAllSetting(); err == nil {
-		if st.SubBalancerEnable && strings.TrimSpace(st.SubBalancerUrls) != "" {
-			for _, m := range strings.Split(st.SubBalancerUrls, ",") {
-				m = strings.TrimSuffix(strings.TrimSpace(m), "/")
-				if m != "" {
-					balancers += m + "/" + page.SId + "\n"
-				}
-			}
-		}
-		if st.HappLinkEnable && page.SubUrl != "" {
-			happ = "happ://add/" + page.SubUrl
-		}
+	mirrors, happ, _ := subExtras(page.SId, page.SubUrl)
+	balancers := ""
+	for _, m := range mirrors {
+		balancers += m + "\n"
 	}
 	out = strings.ReplaceAll(out, "{SUB_BALANCERS}", balancers)
 	out = strings.ReplaceAll(out, "{HAPP_LINK}", happ)
@@ -74,6 +66,26 @@ func expandSubPagePlaceholders(tmpl string, page PageData, subs []string) string
 		out = subPageSkeleton(out, page.BasePath)
 	}
 	return out
+}
+
+// subExtras is what the features page adds to a subscription: the same subscription
+// on the operator's mirrors, a link that imports it into Happ, and the Happ provider id.
+func subExtras(subId, subURL string) (mirrors []string, happ, provider string) {
+	st, err := (&service.SettingService{}).GetAllSetting()
+	if err != nil {
+		return nil, "", ""
+	}
+	if st.SubBalancerEnable {
+		for _, m := range strings.Split(st.SubBalancerUrls, ",") {
+			if m = strings.TrimSuffix(strings.TrimSpace(m), "/"); m != "" {
+				mirrors = append(mirrors, m+"/"+subId)
+			}
+		}
+	}
+	if st.HappLinkEnable && subURL != "" {
+		happ = "happ://add/" + subURL
+	}
+	return mirrors, happ, strings.TrimSpace(st.SubHappProviderId)
 }
 
 // subPageSkeleton wraps a custom fragment in the panel's sub-page shell: the
@@ -273,7 +285,14 @@ func (a *SUBController) subs(c *gin.Context) {
 				c.String(200, expandSubPagePlaceholders(a.subPageTemplate, page, subs))
 				return
 			}
+			urls, happ, _ := subExtras(page.SId, page.SubUrl)
+			mirrors := make([]gin.H, len(urls))
+			for i, u := range urls {
+				mirrors[i] = gin.H{"n": i + 1, "url": u}
+			}
 			c.HTML(200, "subpage.html", gin.H{
+				"mirrors":         mirrors,
+				"happ":            template.URL(happ),
 				"title":           "subscription.title",
 				"cur_ver":         config.GetVersion(),
 				"asset_ver":       config.GetAssetVersion(),
@@ -397,6 +416,9 @@ func (a *SUBController) ApplyCommonHeaders(
 	}
 
 	//Advanced (Happ)
+	if _, _, provider := subExtras("", ""); provider != "" {
+		c.Writer.Header().Set("Providerid", provider)
+	}
 	c.Writer.Header().Set("Routing-Enable", strconv.FormatBool(profileEnableRouting))
 	if profileRoutingRules != "" {
 		c.Writer.Header().Set("Routing", profileRoutingRules)

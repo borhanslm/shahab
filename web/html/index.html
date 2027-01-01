@@ -28,6 +28,12 @@
     </a-alert>
   </transition>
 
+  {{ if .dashboardMessage }}
+  <a-alert type="info" class="mb-10" show-icon>
+    <span slot="message" v-pre :style="{ whiteSpace: 'pre-wrap' }">{{ .dashboardMessage }}</span>
+  </a-alert>
+  {{ end }}
+
   <!-- Reserve the viewport height on first paint so the bento grid does not
        pop in against a collapsed container. -->
   <div v-if="!loadingStates.fetched" :style="{ minHeight: 'calc(100vh - 160px)' }"></div>
@@ -433,10 +439,10 @@
     </article>
     {{ end }}
 
-    <!-- ===== UniQue UI panel + updater ===== -->
-    <article class="bo-tile bo-t-uqui" aria-label="UniQue UI">
+    <!-- ===== Shahab panel + updater ===== -->
+    <article class="bo-tile bo-t-uqui" aria-label="Shahab">
       <div class="bo-tile-head">
-        <h3 class="bo-tile-title">UniQue UI <span class="vpn-ui-sub">UQ-ui</span></h3>
+        <h3 class="bo-tile-title">Shahab <span class="vpn-ui-sub">شهاب</span></h3>
         <button type="button" class="bo-icon-btn bo-icon-btn--accent"
           :disabled="panelUpdate.checking" @click="checkForUpdate(true)">
           <svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-refresh"></use></svg>
@@ -445,7 +451,7 @@
       </div>
       <div class="bo-uqui-body">
         <div>
-          <a rel="noopener" href="https://github.com/Miladizadpanah/UniQue" target="_blank"
+          <a rel="noopener" href="https://github.com/borhanslm/shahab" target="_blank"
             :style="{ color: 'inherit', textDecoration: 'none' }">
             <div class="bo-uqui-version num">v{{ .cur_ver }}</div>
           </a>
@@ -518,6 +524,7 @@
           <input type="file" ref="panelBinaryInput" :style="{ display: 'none' }"
             @change="onPanelBinaryPicked">
           {{ end }}
+          {{ if .donate }}
           <!-- Always offered, unlike Update Now: it is the one action on this
                tile that does not depend on the release check having run. -->
           <button type="button" class="bo-btn bo-btn--ghost bo-btn--icon"
@@ -525,6 +532,7 @@
             <svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-heart"></use></svg>
             {{ i18n "pages.index.donate" }}
           </button>
+          {{ end }}
         </div>
       </div>
     </article>

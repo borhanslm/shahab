@@ -44,14 +44,33 @@ var mcpTools = []McpTool{
 // McpToolList returns the descriptors.
 func McpToolList() []McpTool { return mcpTools }
 
-// McpToolIsWrite reports whether a tool mutates.
-func McpToolIsWrite(name string) bool {
+// mcpNodes is what an agent may know about a node. The row itself carries the
+// node's api token in the clear, and that token is full control of the node, so
+// the fields are listed here one by one instead of answering the row.
+func mcpNodes(nodes []model.Node) []map[string]any {
+	out := make([]map[string]any, 0, len(nodes))
+	for i := range nodes {
+		n := &nodes[i]
+		out = append(out, map[string]any{
+			"id": n.Id, "name": n.Name, "baseUrl": n.BaseUrl, "remark": n.Remark,
+			"enable": n.Enable, "online": n.Online, "pairingApproved": n.PairingApproved,
+			"version": n.Version, "latencyMs": n.LatencyMs, "lastSeen": n.LastSeen,
+			"inboundCount": n.InboundCount, "accountCount": n.AccountCount, "onlineCount": n.OnlineCount,
+			"cpuPct": n.CpuPct, "memPct": n.MemPct, "xrayState": n.XrayState,
+		})
+	}
+	return out
+}
+
+// McpToolScope is the token scope a tool needs. An unknown tool asks for write,
+// the stricter answer.
+func McpToolScope(name string) int64 {
 	for _, t := range mcpTools {
-		if t.Name == name {
-			return t.Write
+		if t.Name == name && !t.Write {
+			return model.ScopeNodeRead
 		}
 	}
-	return false
+	return model.ScopeNodeWrite
 }
 
 // McpCall runs one tool and returns its JSON-able result.
@@ -112,7 +131,11 @@ func McpCall(name string, args json.RawMessage) (any, error) {
 		}
 		return (&BackpackService{}).Check(a.Id)
 	case "list_nodes":
-		return (&NodeService{}).List()
+		nodes, err := (&NodeService{}).List()
+		if err != nil {
+			return nil, err
+		}
+		return mcpNodes(nodes), nil
 	case "list_templates":
 		return (&ClientTemplateService{}).List()
 	case "create_template":

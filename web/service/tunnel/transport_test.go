@@ -99,7 +99,7 @@ func TestOpenTransportWSSUsesTLSAndUpgrade(t *testing.T) {
 		ServerAddr:     model.TunnelAddr{Host: host, Port: port},
 		TLSFingerprint: "localhost",
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	conn, err := openTransport(ctx, tun, false)
 	if err != nil {

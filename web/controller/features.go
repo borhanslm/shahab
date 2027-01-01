@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"crypto/subtle"
+	"encoding/json"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -21,6 +23,7 @@ type FeaturesController struct {
 	templateSvc service.ClientTemplateService
 	shopSvc     service.ShopPlanService
 	settingSvc  service.SettingService
+	xraySvc     service.XrayService
 }
 
 // NewFeaturesController wires the routes.
@@ -35,8 +38,15 @@ func (a *FeaturesController) initRouter(g *gin.RouterGroup) {
 	// TetraPay gateway webhook (key-gated, no session).
 	g.POST("/shop/tetrapay/callback", a.TetraPayCallback)
 
+	// The add-client form offers the templates, so whoever may add a client may read
+	// them; managing them stays with the features page below.
+	g.GET("/panel/api/client-templates", requirePerm(model.PermCreateClient), a.templateList)
+
 	api := g.Group("/panel/api/features")
 	api.Use(requirePerm(model.PermXraySettings))
+	// The page's own settings
+	api.GET("/settings", a.featureSettingsGet)
+	api.POST("/settings", a.featureSettingsSave)
 	// Audit log
 	api.GET("/audit", a.auditList)
 	// Client templates
@@ -58,15 +68,14 @@ func (a *FeaturesController) initRouter(g *gin.RouterGroup) {
 	api.GET("/api-docs", a.apiDocs)
 }
 
-
 // TetraPayCallback settles a shop order from the gateway's webhook.
 // It is not session-gated (the gateway has no panel login); the shared
 // API key in the Authorization header is the credential, and delivery
 // is idempotent, so a replayed "paid" is a no-op.
 func (a *FeaturesController) TetraPayCallback(c *gin.Context) {
 	settings, err := a.settingSvc.GetAllSetting()
-	if err != nil || settings.TetraPayApiKey == "" ||
-		c.GetHeader("Authorization") != "Bearer "+settings.TetraPayApiKey {
+	if err != nil || settings.TetraPayApiKey == "" || subtle.ConstantTimeCompare(
+		[]byte(c.GetHeader("Authorization")), []byte("Bearer "+settings.TetraPayApiKey)) != 1 {
 		c.JSON(401, gin.H{"error": "unauthorized"})
 		return
 	}
@@ -235,6 +244,7 @@ func (a *FeaturesController) featureSettingsSave(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	a.xraySvc.SetToNeedRestart() // the blocked sites are routing rules of the core
 	jsonMsg(c, I18nWeb(c, "pages.features.saved"), nil)
 }
 
@@ -244,7 +254,15 @@ func (a *FeaturesController) aiChat(c *gin.Context) {
 	var body struct {
 		Messages []service.AiMessage `json:"messages" form:"messages"`
 	}
-	if err := c.ShouldBind(&body); err != nil {
+	// The browser posts forms, which cannot carry a list of objects, so the page sends
+	// the conversation as JSON inside one field. API callers post plain JSON.
+	var err error
+	if raw := c.PostForm("messages"); raw != "" {
+		err = json.Unmarshal([]byte(raw), &body.Messages)
+	} else {
+		err = c.ShouldBindJSON(&body)
+	}
+	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -268,7 +286,7 @@ func (a *FeaturesController) testDiscord(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("Discord webhook URL is not set"))
 		return
 	}
-	if err := service.SendDiscord(settings.DiscordWebhookUrl, "[UniQue] Discord notifications are connected."); err != nil {
+	if err := service.SendDiscord(settings.DiscordWebhookUrl, "[Shahab] Discord notifications are connected."); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -276,8 +294,10 @@ func (a *FeaturesController) testDiscord(c *gin.Context) {
 }
 
 func (a *FeaturesController) testEmail(c *gin.Context) {
-	event := service.NewWebhookEvent("test.email", "panel", map[string]any{"message": "Email notifications are connected."})
-	service.FanOutNotifyChannels(event)
+	if err := service.SendTestEmail(); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
 	jsonMsg(c, I18nWeb(c, "pages.features.testSent"), nil)
 }
 

@@ -54,7 +54,7 @@ func GetPanelRepo() string {
 	if r := strings.TrimSpace(os.Getenv("VPNUI_REPO")); r != "" {
 		return r
 	}
-	return "Miladizadpanah/UniQue"
+	return "borhanslm/shahab"
 }
 
 // GetName returns the name of the vpn-ui application.

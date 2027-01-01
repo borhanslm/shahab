@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/backend"
 )
@@ -33,13 +35,20 @@ func detectPackageManager() *packageManager {
 	switch {
 	case commandExists("apt-get"):
 		return &packageManager{
-			name:    "apt",
-			env:     []string{"DEBIAN_FRONTEND=noninteractive"},
-			refresh: []string{"apt-get", "update"},
+			name: "apt",
+			env:  []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=a"},
+			// A mirror that never answers, or a lock held by the unattended upgrade a new
+			// server runs on its first boot, ends as an error here instead of a wait
+			// without end.
+			refresh: []string{"apt-get", "update",
+				"-o", "DPkg::Lock::Timeout=120",
+				"-o", "Acquire::http::Timeout=20", "-o", "Acquire::https::Timeout=20", "-o", "Acquire::Retries=1"},
 			// Keep existing conffiles on any prompt so an unattended kernel install
 			// (which can touch /etc/default/grub, /etc/kernel-img.conf, …) never
 			// blocks waiting for a "keep or replace?" answer.
 			install: []string{"apt-get", "install", "-y",
+				"-o", "DPkg::Lock::Timeout=120",
+				"-o", "Acquire::http::Timeout=20", "-o", "Acquire::https::Timeout=20",
 				"-o", "Dpkg::Options::=--force-confold",
 				"-o", "Dpkg::Options::=--force-confdef"},
 		}
@@ -89,7 +98,12 @@ func (pm *packageManager) installPackage(pkg string) (string, error) {
 
 	var log strings.Builder
 	if len(pm.refresh) > 0 {
-		refresh := exec.Command(pm.refresh[0], pm.refresh[1:]...)
+		// Only the refresh is cut short: stopping an install halfway could leave the
+		// package database broken.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		refresh := exec.CommandContext(ctx, pm.refresh[0], pm.refresh[1:]...)
+		refresh.WaitDelay = 5 * time.Second
 		refresh.Env = append(os.Environ(), pm.env...)
 		rout, _ := refresh.CombinedOutput()
 		log.WriteString("$ " + strings.Join(pm.refresh, " ") + "\n")

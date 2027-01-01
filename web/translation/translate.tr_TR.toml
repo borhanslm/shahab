@@ -59,6 +59,7 @@
 "somethingWentWrong" = "Bir şeyler yanlış gitti"
 
 [subscription]
+"mirror" = "Mirror"
 "copyLink" = "Abonelik bağlantısını kopyala"
 "subId" = "Abonelik Kimliği"
 "downloaded" = "İndirilen"
@@ -495,6 +496,8 @@
 "bulkDeleteContent" = "müşteri, kendilerine hizmet veren tüm gelenlerden silinecek."
 "comment" = "Yorum"
 "zeroUnlimited" = "0 = sınırsız (birim: GB)"
+"template" = "Template"
+"templatePick" = "Fill in from a saved template"
 "zeroNoExpiry" = "0 = süresiz"
 "sameProtocolRefused" = "Bir müşteri aynı anda iki l2tp, pptp veya ikev2 geleninde bulunamaz. Bu protokoller, girişin hangi gelene ait olduğunu bildirmeyen tek bir servisi paylaşır, bu yüzden müşteriye her zaman id değeri küçük olan gelen hizmet verir."
 "denser" = "Daha sık satırlar"

@@ -1,15 +1,10 @@
 package controller
 
 import (
-	"bytes"
-	"crypto/subtle"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -32,7 +27,6 @@ type NodeAPIController struct {
 	inboundService service.InboundService
 	settingService service.SettingService
 	nodeService    service.NodeService
-	tunnelService  service.TunnelService
 }
 
 // NewNodeAPIController wires the routes.
@@ -41,7 +35,6 @@ func NewNodeAPIController(g *gin.RouterGroup) *NodeAPIController {
 		inboundService: service.InboundService{},
 		settingService: service.SettingService{},
 		nodeService:    service.NodeService{},
-		tunnelService:  service.TunnelService{},
 	}
 	a.initRouter(g)
 	return a
@@ -82,34 +75,6 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	// here to trigger this panel's own self-update.
 	gp.POST("/heartbeat", a.heartbeatReceiver)
 	gp.POST("/updatePanel", a.updatePanel)
-
-	// Tunnel requests: the requester panel asks THIS panel to stand up the
-	// destination half. Token-gated only — a hub/node approval is not
-	// required to ASK, because a tunnel is a point-to-point link between two
-	// panels and must work between panels that never paired as nodes. The
-	// destination operator's approval in DecideTunnelRequest is the human
-	// gate that actually creates the half; a request only opens an inbox
-	// row. The status read stays in the plain token group too: a poll of a
-	// pending request must not need re-approval.
-	gp.POST("/tunnels/request", a.tunnelRequest)
-	gp.GET("/tunnels/request/:id", a.tunnelRequestStatus)
-	// Peer-synced forwarded-port maps: when the requester pins an inbound to
-	// one of this tunnel's ports, it pushes the delta here so this half's
-	// listener binds the same port. Same trust shape as the request route
-	// (node token admits, the tunnel's own shared token must also match).
-	gp.POST("/tunnels/ports", a.tunnelPorts)
-
-	// The node-free tunnel peer API: the SAME handlers, but authenticated by
-	// the tunnel's own shared token instead of this panel's node token (see
-	// tunnelPeerGate). Two panels that were never paired as nodes can ask
-	// each other for tunnel halves, poll the decision and sync forwarded
-	// ports with nothing but the tunnel address and its token. The legacy
-	// node-token routes above stay for callers still configured with a peer
-	// node token.
-	tp := g.Group("/panel/tunnelpeer", a.tunnelPeerGate)
-	tp.POST("/tunnels/request", a.tunnelRequest)
-	tp.GET("/tunnels/request/:id", a.tunnelRequestStatus)
-	tp.POST("/tunnels/ports", a.tunnelPorts)
 
 	writes := gp.Group("", a.approvalGate)
 	writes.POST("/inbounds", a.createInbound)
@@ -237,10 +202,11 @@ func (a *NodeAPIController) approvalGate(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	// The approved hub's identity rides the context for the handlers: a
-	// tunnel request records WHO asked (from here, not from the body), and
-	// its status poll checks the row belongs to the calling hub.
-	c.Set("hubName", hub)
+	if err := a.nodeService.CheckHubCertificate(hub, c.Request.TLS); err != nil {
+		pureJsonMsg(c, http.StatusForbidden, false, err.Error())
+		c.Abort()
+		return
+	}
 	c.Next()
 }
 
@@ -254,22 +220,26 @@ func (a *NodeAPIController) mtlsCA(c *gin.Context) {
 	c.Data(http.StatusOK, "application/pem-certificate", ca)
 }
 
-// mtlsSign issues a signed client cert for the named node. The node exchanges
-// this for a client cert it presents on every mTLS dial to the hub.
+// mtlsSign enrols a hub for mutual TLS: it signs the hub's own certificate
+// request, and from then on that hub's writes must come over a connection that
+// presents the certificate. Only a hub this operator approved may enrol, and only
+// once: a token thief must not be able to replace the hub's certificate. Removing
+// the hub's connection request on the Nodes page clears the enrolment.
 func (a *NodeAPIController) mtlsSign(c *gin.Context) {
 	var body struct {
-		NodeName string `json:"nodeName"`
+		HubName string `json:"hubName"`
+		Csr     string `json:"csr"`
 	}
-	if err := c.ShouldBind(&body); err != nil || strings.TrimSpace(body.NodeName) == "" {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("node name is required"))
+	if err := c.ShouldBind(&body); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	certPEM, err := a.settingService.SignClientCert(strings.TrimSpace(body.NodeName), 5*365*24*time.Hour)
+	certPEM, err := a.nodeService.EnrolHub(body.HubName, []byte(body.Csr), c.Request.TLS != nil)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	c.Data(http.StatusOK, "application/pem-certificate", certPEM)
+	jsonObj(c, string(certPEM), nil)
 }
 
 // tokenGate is the constant-time node token check, upgraded for scoped
@@ -306,103 +276,6 @@ func (a *NodeAPIController) tokenGate(c *gin.Context) {
 		return
 	}
 	c.Next()
-}
-
-// tunnelPeerGate is the node-free credential for the tunnel peer API: the
-// caller proves it holds the tunnel's shared token, and nothing else — no
-// node pairing, no node token, no hub approval. A tunnel between two panels
-// that were never federated as nodes must still be able to ask, poll and
-// sync ports, and the shared token is the one secret both ends provably
-// hold. What the proof attaches to, per route:
-//
-//   - POST /tunnels/request: the header token must equal the token the
-//     request proposes. Before approval there is no tunnel row here to
-//     match against, so this is a proof of possession of the very secret
-//     being handed over (the request self-certifies: whoever files it knows
-//     the token the half would be built with). The operator approval in
-//     DecideTunnelRequest stays the human gate that actually builds a half.
-//   - GET /tunnels/request/:id: the header token must equal the token
-//     stored on that request row (the same row the status handler then
-//     ownership-checks by requester name).
-//   - POST /tunnels/ports: header and body tokens must both equal the
-//     named tunnel's token on this panel (the handler's service call
-//     re-checks the body token, so the gate is defence in depth).
-func (a *NodeAPIController) tunnelPeerGate(c *gin.Context) {
-	presented := strings.TrimSpace(c.GetHeader("X-Tunnel-Token"))
-	if presented == "" {
-		c.AbortWithStatus(http.StatusUnauthorized)
-		return
-	}
-	// The requester identity rides X-Hub-Name as on every peer call; publish
-	// it as "hubName" so the shared handlers read it the same way the
-	// approval gate provides it on the legacy node routes.
-	c.Set("hubName", strings.TrimSpace(c.GetHeader("X-Hub-Name")))
-	switch {
-	case strings.HasSuffix(c.FullPath(), "/tunnels/ports"):
-		body, ok := readAndRestoreBody(c)
-		if !ok {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-		var b struct {
-			Name  string `json:"name"`
-			Token string `json:"token"`
-		}
-		if err := json.Unmarshal(body, &b); err != nil || strings.TrimSpace(b.Name) == "" {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-		var tun model.TunnelPair
-		if err := database.GetDB().Where("name = ?", strings.TrimSpace(b.Name)).First(&tun).Error; err != nil {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-		if subtle.ConstantTimeCompare([]byte(presented), []byte(b.Token)) != 1 ||
-			subtle.ConstantTimeCompare([]byte(b.Token), []byte(tun.Token)) != 1 {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-	case c.Request.Method == http.MethodGet:
-		id, err := strconv.Atoi(c.Param("id"))
-		if err != nil || id <= 0 {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-		req, err := a.tunnelService.GetTunnelRequest(id)
-		if err != nil || subtle.ConstantTimeCompare([]byte(presented), []byte(req.Token)) != 1 {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-	default:
-		body, ok := readAndRestoreBody(c)
-		if !ok {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-		var b struct {
-			Token string `json:"token"`
-		}
-		if err := json.Unmarshal(body, &b); err != nil ||
-			subtle.ConstantTimeCompare([]byte(presented), []byte(strings.TrimSpace(b.Token))) != 1 {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-	}
-	c.Next()
-}
-
-// readAndRestoreBody buffers a request body capped at 1 MiB and puts it back
-// for the handler's own bind. The gate needs two fields (name/token) before
-// the handler runs; without restoring, the handler would bind an empty body.
-func readAndRestoreBody(c *gin.Context) ([]byte, bool) {
-	if c.Request.Body == nil {
-		return nil, false
-	}
-	data, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
-	_ = c.Request.Body.Close()
-	c.Request.Body = io.NopCloser(bytes.NewReader(data))
-	c.Request.ContentLength = int64(len(data))
-	return data, err == nil
 }
 
 // routeScopeForPath answers "which scope bit does this route require" —
@@ -686,85 +559,6 @@ func (a *NodeAPIController) resetClient(c *gin.Context) {
 		(&service.XrayService{}).SetToNeedRestart()
 	}
 	jsonMsg(c, "", nil)
-}
-
-// tunnelRequest is the DESTINATION's half of the tunnel approval handshake:
-// the peer panel asks this panel to stand up the server-side half of a
-// tunnel. The request lands as a pending row the operator decides on the
-// Tunnels page; approving creates the tunnel here (same token, same ports)
-// and starts it, so the peer's next dial completes.
-func (a *NodeAPIController) tunnelRequest(c *gin.Context) {
-	var body model.TunnelRequest
-	if err := c.ShouldBind(&body); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	// The requester's name is the approved hub identity when the caller is a
-	// hub (a hub cannot spoof another hub's name on a decision it will not
-	// be able to poll), and the body's own name otherwise: a tunnel peer is
-	// not required to be a hub/node, and the operator approval below is the
-	// human gate. The status poll sends the same name on X-Hub-Name.
-	if hub := strings.TrimSpace(c.GetString("hubName")); hub != "" {
-		body.Requester = hub
-	} else if strings.TrimSpace(body.Requester) == "" {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("the requester's name is required"))
-		return
-	}
-	req, err := a.tunnelService.RequestTunnel(&body)
-	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	logger.Info("tunnel request from hub", body.Requester, ": tunnel", body.Name, "on port", body.PeerPort)
-	jsonObj(c, req.ScrubToken(), nil)
-}
-
-// tunnelRequestStatus is the hub's poll: the decision for one of its requests.
-// The token gate identifies the hub; the row is only returned when it belongs
-// to the calling hub, so one hub cannot read another hub's requests. The hub
-// names itself on X-Hub-Name (the same header every node API call carries) —
-// this route sits OUTSIDE the approval gate (a poll of a PENDING request must
-// not need re-approval), so the identity is read from the header here rather
-// than from the context the approval gate sets.
-func (a *NodeAPIController) tunnelRequestStatus(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id <= 0 {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("invalid request id"))
-		return
-	}
-	hub := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Hub-Name")))
-	req, err := a.tunnelService.GetTunnelRequest(id)
-	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	if hub == "" || !strings.EqualFold(strings.TrimSpace(req.Requester), hub) {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("this request belongs to another hub"))
-		return
-	}
-	jsonObj(c, req.ScrubToken(), nil)
-}
-
-// tunnelPorts applies a peer-synced forwarded-port delta to the named
-// tunnel on this panel (see TunnelService.UpsertTunnelPorts). The body
-// carries the tunnel's shared token; it is verified against the row before
-// anything changes.
-func (a *NodeAPIController) tunnelPorts(c *gin.Context) {
-	var body struct {
-		Name    string                `json:"name" form:"name"`
-		Token   string                `json:"token" form:"token"`
-		Upserts []model.TunnelPortMap `json:"upserts" form:"upserts"`
-		Removes []model.TunnelPortMap `json:"removes" form:"removes"`
-	}
-	if err := c.ShouldBind(&body); err != nil || strings.TrimSpace(body.Name) == "" {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("the tunnel name is required"))
-		return
-	}
-	if err := a.tunnelService.UpsertTunnelPorts(body.Name, body.Token, body.Upserts, body.Removes); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	jsonObj(c, gin.H{"name": body.Name}, nil)
 }
 
 // traffic is the node's live core statistics, read from THIS panel's own core.

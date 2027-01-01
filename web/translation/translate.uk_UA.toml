@@ -59,6 +59,7 @@
 "somethingWentWrong" = "Щось пішло не так"
 
 [subscription]
+"mirror" = "Mirror"
 "subId" = "ID підписки"
 "downloaded" = "Завантажено"
 "uploaded" = "Відвантажено"
@@ -476,6 +477,8 @@
 "bulkDeleteContent" = "клієнт(ів) буде видалено з усіх вхідних, які їх обслуговують."
 "comment" = "Коментар"
 "zeroUnlimited" = "0 = без обмежень (одиниця: ГБ)"
+"template" = "Template"
+"templatePick" = "Fill in from a saved template"
 "zeroNoExpiry" = "0 = без терміну дії"
 "sameProtocolRefused" = "Клієнт не може одночасно бути у двох вхідних l2tp, pptp або ikev2. Ці протоколи використовують спільну службу, яка не повідомляє, до якого вхідного належить вхід, тому клієнта завжди обслуговуватиме вхідний з меншим id."
 "denser" = "Щільніші рядки"

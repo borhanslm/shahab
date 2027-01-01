@@ -14,7 +14,7 @@
      calendar extension has to be the LAST script to wrap moment. -->
 <style>
 /* ==================================================================
- *  UniQue Pro subscription page
+ *  Subscription page
  *
  *  A glassy single-column card stack on the panel's own design tokens
  *  (tokens.css / light & dark themes). Every class is scoped under
@@ -816,10 +816,10 @@
   :dir="rtl ? 'rtl' : 'ltr'">
   <div class="sub-wrap">
 
-    <!-- Brand row: who is serving this page. The logo glyph is "U" for UniQue;
+    <!-- Brand row: who is serving this page. The logo glyph is the panel's initial;
          the host string (if the operator set one) sits under it. -->
     <div class="sub-brand">
-      <div class="sub-brand-logo">U</div>
+      <div class="sub-brand-logo">ش</div>
       <div class="sub-brand-text">
         <span class="sub-brand-name">{{ i18n "subscription.title" }}</span>
         <span class="sub-brand-sub" v-if="host">[[ host ]]</span>
@@ -912,6 +912,14 @@
       <a class="sub-action" @click="copy(app.subUrl)">
         <a-icon type="copy"></a-icon>{{ i18n "subscription.copyLink" }}
       </a>
+      {{ if .happ }}
+      <a class="sub-action" href="{{ .happ }}"><a-icon type="import"></a-icon>Happ</a>
+      {{ end }}
+      {{ range .mirrors }}
+      <a class="sub-action" data-url="{{ .url }}" @click="copy($event.currentTarget.dataset.url)">
+        <a-icon type="copy"></a-icon>{{ i18n "subscription.mirror" }} {{ .n }}
+      </a>
+      {{ end }}
     </div>
 
     <!-- Sanaei-style tab bar over the three panes below. The bar only
@@ -1038,7 +1046,7 @@
          release the operator advertised) and the stamp the server wrote. -->
     <div class="sub-footer">
       <a-icon type="check-circle"></a-icon>
-      UniQue {{ .cur_ver }} · {{ i18n "subscription.refreshed" }} [[ refreshedAt ]]
+      Shahab {{ .cur_ver }} · {{ i18n "subscription.refreshed" }} [[ refreshedAt ]]
     </div>
 
   </div>

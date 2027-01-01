@@ -57,7 +57,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install system dependencies (sqlite3, gcc for CGO)
         run: |
@@ -156,7 +156,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: Checkout (with the Xray-core + telemt submodules)
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           # build.sh builds the core from third_party/Xray-core at its pinned commit,
           # so the submodules have to be there, not just their gitlinks.

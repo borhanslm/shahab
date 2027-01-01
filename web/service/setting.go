@@ -58,6 +58,7 @@ var defaultValueMap = map[string]string{
 	"aiApiKey":                    "",
 	"brandName":                   "",
 	"dashboardMessage":            "",
+	"linkSshKey":                  "", // the panel's own key for the servers it manages, sealed
 	"accentColor":                 "",
 	"hiddenMenus":                 "",
 	"pornBlockEnable":             "false",

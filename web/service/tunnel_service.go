@@ -1424,7 +1424,13 @@ func TunnelShareHost(t *model.TunnelPair) string {
 func attachTunnelShareHosts(inbounds []*model.Inbound) {
 	byTunnel := make(map[int]string)
 	for _, ib := range inbounds {
-		if ib == nil || !routedInbound(ib) {
+		if ib == nil {
+			continue
+		}
+		if !routedInbound(ib) {
+			if ib.ShareAddrStrategy != "custom" && ib.ShareAddrStrategy != "listen" {
+				ib.TunnelShareHost = LinkShareHost(ib.Port)
+			}
 			continue
 		}
 		host, ok := byTunnel[ib.TunnelRouteId]

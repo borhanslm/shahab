@@ -2024,6 +2024,10 @@ class Inbound extends XrayCommonClass {
             this.listen !== '0.0.0.0' && this.listen !== '::' && this.listen !== '::0') {
             return { addr: this.listen, port };
         }
+        // Carried by a running tunnel under its own number: users enter in Iran.
+        if (this.tunnelShareHost && this.shareAddrStrategy !== 'custom') {
+            return { addr: this.tunnelShareHost, port };
+        }
         return { addr, port };
     }
     getClientStats() {

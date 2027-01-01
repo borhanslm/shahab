@@ -34,7 +34,7 @@ func NewTunnelController(g *gin.RouterGroup) *TunnelController {
 }
 
 func (a *TunnelController) initRouter(g *gin.RouterGroup) {
-	g.GET("/panel/tunnels", requirePerm(model.PermXraySettings), a.page)
+	g.GET("/panel/tunnels/records", requirePerm(model.PermXraySettings), a.page)
 
 	api := g.Group("/panel/api/tunnels")
 	api.Use(requirePerm(model.PermXraySettings))

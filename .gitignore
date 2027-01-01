@@ -24,6 +24,9 @@ node_modules/
 # minimum file that keeps the embed satisfiable; the real bundle is still built
 # by build.sh and stays ignored.
 !backend/bin/
+!links/bin/
+links/bin/*
+!links/bin/.gitkeep
 backend/bin/*
 !backend/bin/.gitkeep
 

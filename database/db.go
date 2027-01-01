@@ -133,6 +133,9 @@ func allModels() []any {
 		// decision. Purely additive; an old binary ignores the table.
 		&model.NodePairingRequest{},
 		&model.OutboundTraffics{},
+		// The servers the panel manages over SSH and the tunnels between them.
+		&model.LinkServer{},
+		&model.Link{},
 		&model.Setting{},
 		&model.InboundClientIps{},
 		&xray.ClientTraffic{},

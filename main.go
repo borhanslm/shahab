@@ -115,7 +115,7 @@ func ansiUqUI() string {
 	if os.Getenv("NO_COLOR") != "" || !stdoutIsTTY() {
 		return text
 	}
-	// 24-bit colour matched to media/logo.png.
+	// 24-bit colour.
 	const (
 		reset   = "\x1b[0m"
 		bracket = "\x1b[1;38;2;23;212;212m" // bright teal  #17d4d4

@@ -226,6 +226,10 @@ else
     ok "submodules: skipped, building whatever is checked out"
 fi
 
+# 0. The tunnel engine, which the panel installs on the servers it links.
+step "Tunnel engine"
+do_run bash build/links/build.sh
+
 # 1. Xray core (built from the pinned third_party/Xray-core submodule) + latest geo.
 if [[ "$SKIP_CORE" != "1" ]]; then
     step "Xray core (third_party/Xray-core) + geo files"

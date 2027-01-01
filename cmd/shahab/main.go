@@ -11,7 +11,9 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/shahab"
 )
@@ -20,6 +22,8 @@ const usage = `usage:
   shahab run <config.json> <control.sock>
   shahab check <config.json>
   shahab ctl <control.sock> '{"cmd":"status"}'
+  shahab benchd <addr> <secret> <lifetime seconds>
+  shahab bench <addr> <secret> <seconds> <streams>
   shahab version`
 
 func main() {
@@ -33,6 +37,18 @@ func main() {
 		_, err = shahab.LoadConfig(args[1])
 	case len(args) == 3 && args[0] == "ctl":
 		err = ctl(args[1], args[2])
+	case len(args) == 4 && args[0] == "benchd":
+		life, _ := strconv.Atoi(args[3])
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(min(max(life, 1), 3600))*time.Second)
+		defer cancel()
+		err = shahab.ServeBenchPort(ctx, args[1], args[2])
+	case len(args) == 5 && args[0] == "bench":
+		seconds, _ := strconv.Atoi(args[3])
+		streams, _ := strconv.Atoi(args[4])
+		var res *shahab.BenchResult
+		if res, err = shahab.BenchPort(context.Background(), args[1], args[2], seconds, streams); err == nil {
+			err = json.NewEncoder(os.Stdout).Encode(res)
+		}
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println(shahab.Version)
 	default:
@@ -55,6 +71,14 @@ func run(path, socket string) error {
 	if err != nil {
 		return err
 	}
+	reload := func() error {
+		next, err := shahab.LoadConfig(path)
+		if err != nil {
+			return err
+		}
+		return d.Reload(next)
+	}
+	d.OnReload = reload
 	if err := d.ServeControl(socket); err != nil {
 		return err
 	}
@@ -66,11 +90,7 @@ func run(path, socket string) error {
 		case <-ctx.Done():
 			return nil
 		case <-hup:
-			next, err := shahab.LoadConfig(path)
-			if err == nil {
-				err = d.Reload(next)
-			}
-			if err != nil {
+			if err := reload(); err != nil {
 				log.Printf("reload: %v", err)
 			} else {
 				log.Print("reloaded")

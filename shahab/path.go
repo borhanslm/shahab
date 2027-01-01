@@ -68,7 +68,11 @@ func (p *pool) wake() {
 }
 
 func (p *pool) ranDry() {
-	p.last.Store(time.Now().Unix())
+	// A burst of users runs it dry many times at once; that is one reason to grow.
+	if now := time.Now().Unix(); p.last.Swap(now) == now {
+		p.wake()
+		return
+	}
 	p.target.Store(min(p.target.Load()*2, int64(p.max)))
 	p.wake()
 }

@@ -1536,6 +1536,9 @@ func (s *SubService) resolveInboundShare(inbound *model.Inbound) (string, int) {
 		}
 	}
 	if !routed {
+		if host := linkShareHost(inbound); host != "" {
+			address = host
+		}
 		address = applyShareAddrStrategy(inbound, address)
 	}
 	return address, port
@@ -1555,6 +1558,16 @@ func (s *SubService) tunnelRoute(inbound *model.Inbound) (*model.TunnelPair, boo
 		return nil, false
 	}
 	return &tunnel, true
+}
+
+// linkShareHost is the Iran address of the tunnel that carries this inbound, unless
+// the operator chose the address of this inbound themselves.
+func linkShareHost(inbound *model.Inbound) string {
+	switch inbound.ShareAddrStrategy {
+	case "custom", "listen":
+		return ""
+	}
+	return service.LinkShareHost(inbound.Port)
 }
 
 // validBareShareHost reports whether addr is usable verbatim as a link
@@ -1599,7 +1612,7 @@ func applyShareAddrStrategy(inbound *model.Inbound, fallback string) string {
 // target only when a tunnel route actually changes the answer, so those
 // generators stay byte-identical for direct inbounds.
 func (s *SubService) routedShare(inbound *model.Inbound) (string, int, bool) {
-	if _, ok := s.tunnelRoute(inbound); !ok {
+	if _, ok := s.tunnelRoute(inbound); !ok && linkShareHost(inbound) == "" {
 		return "", 0, false
 	}
 	addr, port := s.resolveInboundShare(inbound)

@@ -40,11 +40,21 @@ func (d *Daemon) Bench(path string, seconds, streams int) (*BenchResult, error) 
 	if l == nil || l.open == nil {
 		return nil, fmt.Errorf("no path %q to measure from here", path)
 	}
+	res, err := benchThrough(d.ctx, l.open, seconds, streams)
+	if res != nil {
+		res.Path = path
+	}
+	return res, err
+}
+
+type opener func(context.Context) (stream, error)
+
+func benchThrough(ctx context.Context, open opener, seconds, streams int) (*BenchResult, error) {
 	seconds, streams = min(max(seconds, 2), 15), min(max(streams, 1), 32)
-	res := &BenchResult{Path: path}
+	res := &BenchResult{}
 	best := int64(0)
 	for i := 0; i < 5; i++ {
-		rtt, err := d.ping(l)
+		rtt, err := pingThrough(ctx, open)
 		if err != nil {
 			return nil, err
 		}
@@ -57,21 +67,21 @@ func (d *Daemon) Bench(path string, seconds, streams int) (*BenchResult, error) 
 	loaded := make(chan float64, 1)
 	go func() {
 		time.Sleep(benchWarmup + time.Duration(seconds)*time.Second/2)
-		rtt, _ := d.ping(l)
+		rtt, _ := pingThrough(ctx, open)
 		loaded <- float64(rtt/100) / 10
 	}()
 	var err error
-	if res.DownMbps, err = d.transfer(l, askBenchDown, seconds, streams); err != nil {
+	if res.DownMbps, err = transfer(ctx, open, askBenchDown, seconds, streams); err != nil {
 		return nil, err
 	}
 	res.LoadedMs = <-loaded
-	if res.UpMbps, err = d.transfer(l, askBenchUp, seconds, streams); err != nil {
+	if res.UpMbps, err = transfer(ctx, open, askBenchUp, seconds, streams); err != nil {
 		return nil, err
 	}
 	return res, nil
 }
 
-func (d *Daemon) transfer(l *link, kind byte, seconds, streams int) (float64, error) {
+func transfer(ctx context.Context, open opener, kind byte, seconds, streams int) (float64, error) {
 	length := time.Duration(seconds) * time.Second
 	var total atomic.Int64
 	var wg sync.WaitGroup
@@ -80,9 +90,9 @@ func (d *Daemon) transfer(l *link, kind byte, seconds, streams int) (float64, er
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ctx, cancel := context.WithTimeout(d.ctx, openTimeout)
+			ctx, cancel := context.WithTimeout(ctx, openTimeout)
 			defer cancel()
-			st, err := l.open(ctx)
+			st, err := open(ctx)
 			if err != nil {
 				errs <- err
 				return
@@ -101,13 +111,16 @@ func (d *Daemon) transfer(l *link, kind byte, seconds, streams int) (float64, er
 				total.Add(measure(st, length))
 				return
 			}
-			until := time.Now().Add(benchWarmup + length + 500*time.Millisecond)
-			for time.Now().Before(until) {
-				if _, err := st.Write(benchBlock); err != nil {
-					break // the exit has measured enough
+			// The exit answers on its own clock and not at our end of stream: some of
+			// the tunnels measured here cannot close one direction alone.
+			go func() {
+				until := time.Now().Add(benchWarmup + length + 15*time.Second)
+				for time.Now().Before(until) {
+					if _, err := st.Write(benchBlock); err != nil {
+						return
+					}
 				}
-			}
-			_ = st.CloseWrite()
+			}()
 			var got [8]byte
 			if _, err := io.ReadFull(st, got[:]); err != nil {
 				errs <- err
@@ -164,8 +177,11 @@ func serveBench(st stream, h header) {
 	}
 	_ = st.SetReadDeadline(time.Now().Add(benchWarmup + length + 15*time.Second))
 	n := measure(st, length)
-	io.Copy(io.Discard, st) // let the sender finish before answering
 	var b [8]byte
 	binary.BigEndian.PutUint64(b[:], uint64(n))
 	_, _ = st.Write(b[:])
+	// Closing with data unread would reset the connection and could take the answer
+	// with it, so what is still on its way is read first.
+	_ = st.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, _ = io.Copy(io.Discard, st)
 }

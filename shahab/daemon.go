@@ -40,6 +40,9 @@ type Daemon struct {
 	up, down atomic.Int64 // bytes from users, bytes to users
 	conns    atomic.Int64
 	started  time.Time
+
+	// OnReload answers the "reload" command; it reads the configuration again.
+	OnReload func() error
 }
 
 // Start brings a configuration up. Everything stops when ctx ends.
@@ -265,10 +268,13 @@ func (d *Daemon) watch(l *link) {
 	}
 }
 
-func (d *Daemon) ping(l *link) (int64, error) {
-	ctx, cancel := context.WithTimeout(d.ctx, pingTimeout)
+func (d *Daemon) ping(l *link) (int64, error) { return pingThrough(d.ctx, l.open) }
+
+// pingThrough times one question and answer over a lane that is already open.
+func pingThrough(ctx context.Context, open opener) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
-	st, err := l.open(ctx)
+	st, err := open(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -752,7 +758,7 @@ func (d *Daemon) Status() Status {
 
 // Request is one command on the control socket.
 type Request struct {
-	Cmd     string `json:"cmd"` // status | bench
+	Cmd     string `json:"cmd"` // status | bench | reload
 	Path    string `json:"path,omitempty"`
 	Seconds int    `json:"seconds,omitempty"`
 	Streams int    `json:"streams,omitempty"`
@@ -783,6 +789,11 @@ func (d *Daemon) ServeControl(path string) error {
 					switch req.Cmd {
 					case "status":
 						out = d.Status()
+					case "reload":
+						if err = errors.New("not supported"); d.OnReload != nil {
+							err = d.OnReload()
+						}
+						out = map[string]bool{"ok": true}
 					case "bench":
 						out, err = d.Bench(req.Path, req.Seconds, req.Streams)
 					default:

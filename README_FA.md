@@ -205,7 +205,6 @@ git clone --recurse-submodules https://github.com/borhanslm/shahab.git && cd sha
 
 ## تست E2E
 
-![تست E2E](media/test_unit.png)
 
 یک تست **E2E** کامل با Python داخل فولدر `test_unit` برای این پروژه طراحی شده که می‌تونید ازش استفاده کنید. مراحلش این‌طوریه:
 

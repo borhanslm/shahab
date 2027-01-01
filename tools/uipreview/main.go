@@ -176,7 +176,7 @@ var pages = map[string]string{
 	"core":      "core.html",
 	"xray":      "xray.html",
 	"settings":  "settings.html",
-	"tunnels":   "tunnels.html",
+	"tunnels":   "links.html",
 	"nodes":     "nodes.html",
 	"login":     "login.html",
 }
@@ -191,6 +191,7 @@ var pageTitles = map[string]string{
 	"xray.html":      "Xray",
 	"settings.html":  "Settings",
 	"tunnels.html":   "Tunnels",
+	"links.html":     "Tunnels",
 	"nodes.html":     "Nodes",
 	"login.html":     "Login",
 }

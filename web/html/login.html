@@ -276,7 +276,7 @@ body { background:var(--bg); }
       <div class="lgt-card lgt-rise" ref="card">
 
         <div class="lgt-head">
-          <p class="lgt-brand">Shahab<span class="vpn-ui-sub">شهاب</span></p>
+          <p class="lgt-brand"><img src="{{ .base_path }}assets/img/logo.svg" alt="" width="28" height="28" style="vertical-align:middle;margin-inline-end:8px">Shahab<span class="vpn-ui-sub">شهاب</span></p>
           <div class="lgt-pop-wrap">
             <button type="button" class="lgt-gear" ref="gear" @click.stop="settingsOpen = !settingsOpen"
               :aria-expanded="settingsOpen ? 'true' : 'false'" aria-controls="lgt-pop"

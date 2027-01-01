@@ -13,9 +13,8 @@
        an install under /subs/ still points at the panel's own start URL. -->
   <meta name="theme-color" content="#4f8cff">
   <link rel="manifest" href="{{ .base_path }}assets/manifest.json">
-  <link rel="icon" type="image/png" href="{{ .base_path }}assets/img/logo.png">
-  <link rel="apple-touch-icon" href="{{ .base_path }}assets/img/logo.png">
-  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="icon" type="image/svg+xml" href="{{ .base_path }}assets/img/logo.svg">
+    <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="{{ .base_path }}assets/ant-design-vue/antd.min.css">
@@ -40,8 +39,7 @@
     body {
       font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Vazirmatn', 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
     }
-    
-    /* mobile touch scrolling for tabs */
+      /* mobile touch scrolling for tabs */
     @media (max-width: 576px) {
       .ant-tabs-nav-container {
         overflow-x: auto !important;
@@ -281,7 +279,6 @@
   }
 </script>
 {{ end }}
-  
 {{ define "page/body_end" }}
 </body>
 </html>

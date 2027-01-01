@@ -147,7 +147,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	if c.MaxPool <= 0 {
-		c.MaxPool = 200
+		c.MaxPool = 64
 	}
 	if c.Listen == "" {
 		c.Listen = "0.0.0.0"

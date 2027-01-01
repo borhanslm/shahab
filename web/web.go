@@ -386,6 +386,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// The native tunnel engine's UI: the wizard page + the /panel/api/tunnels
 	// routes. Mounted on the same basePath group as the rest of the panel.
 	s.tunnel = controller.NewTunnelController(g)
+	controller.NewLinksController(g)
 	// 3.4.0 feature wave: audit/templates/shop/AI/API-docs page and the
 	// token-gated MCP endpoint.
 	controller.NewFeaturesController(g)
@@ -629,6 +630,9 @@ func (s *Server) startTask() {
 
 	// check client ips from log file every day
 	s.schedule.AddJob("@daily", job.NewClearLogsJob())
+
+	// look after the tunnels between the servers
+	s.schedule.AddFunc("@every 15s", (&service.LinkService{}).Watch)
 
 	// keep the audit log within its cap
 	s.schedule.AddFunc("@daily", func() { (&service.AuditService{}).Prune() })

@@ -17,7 +17,7 @@ import (
 var panelPages = []string{
 	"index.html", "inbounds.html", "clients.html", "admins.html",
 	"resellers.html", "core.html", "xray.html", "settings.html",
-	"nodes.html", "tunnels.html",
+	"nodes.html", "links.html", "tunnels.html",
 }
 
 // TestModalsOutsideAppMountThemselves renders every page and checks the rule

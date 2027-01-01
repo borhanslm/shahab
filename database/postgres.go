@@ -311,7 +311,10 @@ func openPostgresGorm(dsn string) (*gorm.DB, error) {
 	} else {
 		gormLogger = logger.Discard
 	}
-	gdb, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: gormLogger})
+	gdb, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: gormLogger,
+		// The panel was written against SQLite, which holds nobody to foreign keys, and
+		// uses that: the counter of an account on no inbound names inbound 0.
+		DisableForeignKeyConstraintWhenMigrating: true})
 	if err != nil {
 		return nil, err
 	}
@@ -325,12 +328,28 @@ func openPostgresGorm(dsn string) (*gorm.DB, error) {
 		lastErr = sqlDB.PingContext(ctx)
 		cancel()
 		if lastErr == nil {
-			return gdb, nil
+			return gdb, dropForeignKeys(gdb)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 	_ = sqlDB.Close()
 	return nil, fmt.Errorf("PostgreSQL did not answer within 30s: %w", lastErr)
+}
+
+// dropForeignKeys takes away the ones earlier versions made; see openPostgresGorm.
+func dropForeignKeys(gdb *gorm.DB) error {
+	var keys []struct{ Table, Name string }
+	err := gdb.Raw(`SELECT conrelid::regclass::text AS "table", quote_ident(conname) AS name FROM pg_constraint
+WHERE contype = 'f' AND connamespace = 'public'::regnamespace`).Scan(&keys).Error
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := gdb.Exec("ALTER TABLE " + k.Table + " DROP CONSTRAINT " + k.Name).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // wipePostgresSchema empties a PostgreSQL database by dropping and

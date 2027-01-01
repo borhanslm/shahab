@@ -18,10 +18,10 @@ import (
 	"time"
 )
 
+func init() { allowTarget = func(net.IP) bool { return true } }
+
 func startEgress(t *testing.T) string {
 	t.Helper()
-	allowTarget = func(net.IP) bool { return true }
-	t.Cleanup(func() { allowTarget = outside })
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestEgressKeepsInsideClosed(t *testing.T) {
 			t.Errorf("outside(%s) = %v", ip, got)
 		}
 	}
-	if _, err := dialOut(context.Background(), "localhost", 22); err == nil {
+	if _, err := dialOut(context.Background(), "localhost", 22, outside); err == nil {
 		t.Error("the foreign server's own services can be reached")
 	}
 }

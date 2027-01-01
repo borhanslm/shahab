@@ -822,12 +822,22 @@ func (s *AccountService) ensurePreMigrationBackup() (string, error) {
 	}
 
 	dbPath := config.GetDBPath()
-	if _, err := os.Stat(dbPath); err != nil {
-		return "", fmt.Errorf("database %s: %w", dbPath, err)
-	}
 	dir := filepath.Join(filepath.Dir(dbPath), "backups")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
+	}
+	if database.IsPostgresMode() { // there is no file to copy, so one is written
+		dst := filepath.Join(dir, fmt.Sprintf("shahab_pre-accounts_%s.db", time.Now().Format("20060102-150405")))
+		if err := database.ExportSQLiteSnapshot(dst); err != nil {
+			return "", err
+		}
+		if err := settingService.setString(accountsBackupKey, dst); err != nil {
+			logger.Warning("MigrationAccounts - backup taken but the path could not be recorded: ", err)
+		}
+		return dst, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		return "", fmt.Errorf("database %s: %w", dbPath, err)
 	}
 	// Fold the WAL into the main DB so the copy is as close to a point-in-time
 	// snapshot as a plain file copy can be.

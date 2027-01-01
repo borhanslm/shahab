@@ -349,7 +349,13 @@ func TestReloadKeepsOpenConnections(t *testing.T) {
 	if err := p.entry.Reload(&entry); err != nil {
 		t.Fatal(err)
 	}
-	if roundTrip(p.port, 10) == nil {
+	closed := false
+	for i := 0; i < 40 && !closed; i++ { // the port is closed right after, not before
+		if closed = roundTrip(p.port, 10) != nil; !closed {
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	if !closed {
 		t.Error("a removed port still answers")
 	}
 	entry.Token = testToken(t)

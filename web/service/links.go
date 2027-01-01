@@ -569,6 +569,29 @@ func publicOf(row *model.LinkServer, f *links.Facts) string {
 	return f.Address
 }
 
+// tunnelAddress is publicOf as a number, which the kernel's tunnels need. A name given to
+// users may also point somewhere else, at a CDN for one, so for the panel's own server
+// what the internet sees of it comes first.
+func tunnelAddress(row *model.LinkServer, f *links.Facts) string {
+	name := publicOf(row, f)
+	if net.ParseIP(name) != nil {
+		return name
+	}
+	if row.Local {
+		if ip := cachedPublicIPv4(); ip != "" {
+			return ip
+		}
+	} else if net.ParseIP(row.Host) != nil {
+		return row.Host
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", name); err == nil && len(ips) > 0 {
+		return ips[0].String()
+	}
+	return name
+}
+
 func (s *LinkService) spec(e *linkEnds) *links.Spec {
 	weights := map[string]int{}
 	for id, r := range results(e.link) {
@@ -577,7 +600,7 @@ func (s *LinkService) spec(e *linkEnds) *links.Spec {
 		}
 	}
 	return &links.Spec{Egress: e.entry.Local && e.link.AllInbounds, ID: e.link.Id, Token: secure.Decrypt(e.link.Token), Base: e.link.Base, Balance: e.link.Balance, SNI: e.link.SNI,
-		Entry: links.Side{Public: publicOf(e.entry, e.inF), Local: e.inF.Address}, Exit: links.Side{Public: publicOf(e.exit, e.outF), Local: e.outF.Address},
+		Entry: links.Side{Public: tunnelAddress(e.entry, e.inF), Local: e.inF.Address}, Exit: links.Side{Public: tunnelAddress(e.exit, e.outF), Local: e.outF.Address},
 		Weights: weights}
 }
 

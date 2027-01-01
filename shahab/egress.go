@@ -260,7 +260,7 @@ var allowTarget = outside
 
 var errInside = errors.New("that address is not on the internet")
 
-func dialOut(ctx context.Context, host string, port int) (net.Conn, error) {
+func dialOut(ctx context.Context, host string, port int, allow func(net.IP) bool) (net.Conn, error) {
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, err
@@ -269,7 +269,7 @@ func dialOut(ctx context.Context, host string, port int) (net.Conn, error) {
 	// IPv4 first: many servers have an IPv6 address and no way out with it.
 	for _, v4 := range []bool{true, false} {
 		for _, ip := range ips {
-			if (ip.IP.To4() != nil) != v4 || !allowTarget(ip.IP) {
+			if (ip.IP.To4() != nil) != v4 || !allow(ip.IP) {
 				continue
 			}
 			d := net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
@@ -320,7 +320,7 @@ func serveEgressTCP(ctx context.Context, c *ssConn) {
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	out, err := dialOut(dctx, host, port)
+	out, err := dialOut(dctx, host, port, allowTarget)
 	cancel()
 	if err != nil {
 		return

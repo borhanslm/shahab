@@ -71,9 +71,12 @@ type Port struct {
 
 // Datagram is the encrypted UDP channel user UDP travels over.
 type Datagram struct {
-	Dial   string `json:"dial,omitempty"`
-	Listen string `json:"listen,omitempty"`
-	Bind   string `json:"bind,omitempty"`
+	Dial string `json:"dial,omitempty"`
+	// Dials are more ways to the same other end, in order of preference: inside the
+	// kernel tunnels, where nobody on the way sees UDP to drop.
+	Dials  []string `json:"dials,omitempty"`
+	Listen string   `json:"listen,omitempty"`
+	Bind   string   `json:"bind,omitempty"`
 }
 
 // Config is one end of one link.

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,7 +16,8 @@ import (
 
 // User UDP (Hysteria2, TUIC, WireGuard, voice) crosses in sealed datagrams of its
 // own, not in lanes: a lost packet must stay lost instead of holding up the ones
-// behind it. When the network between the servers drops UDP, flows use lanes.
+// behind it. There may be several ways to the other end; each is tried twice a second,
+// and packets take one that delivers. When every one of them drops UDP, flows use lanes.
 
 const (
 	dgData byte = iota + 1
@@ -44,18 +46,123 @@ type datagrams struct {
 	mu     sync.Mutex
 	opens  map[[8]byte]cipher.AEAD
 	latest int64 // newest hello accepted, so an old one replayed moves nothing
+	routes []*dgRoute
+	route  *dgRoute // the one in use
 
 	peer  atomic.Pointer[netip.AddrPort]
 	heard atomic.Int64 // unix nanoseconds
+	good  atomic.Bool  // for the end that dials: the way in use delivers
 
 	onData func(flow uint32, port uint16, payload []byte)
 }
 
+// dgRoute is one way to the other end and how its last tries went.
+type dgRoute struct {
+	name     string
+	addr     netip.AddrPort
+	resolved time.Time
+	sent     [24]int64
+	back     [24]bool
+	n        int
+}
+
+const (
+	dgWait  = 1200 * time.Millisecond // an answer later than this counts as lost
+	dgGood  = 0.85                    // below this lanes do better
+	dgLead  = 0.08                    // how much better another way has to be to change
+	dgEvery = 500 * time.Millisecond
+)
+
+// quality is the part of its tries that came back, or -1 before there were any.
+func (r *dgRoute) quality(now int64) float64 {
+	tried, back := 0, 0
+	for i, at := range r.sent {
+		if at == 0 || !r.back[i] && now-at < int64(dgWait) {
+			continue
+		}
+		tried++
+		if r.back[i] {
+			back++
+		}
+	}
+	if tried == 0 {
+		return -1
+	}
+	return float64(back) / float64(tried)
+}
+
+// probe tries every way once, and moves to the best when the one in use is worse.
+func (d *datagrams) probe() {
+	now := time.Now()
+	d.mu.Lock()
+	best, bestQ := (*dgRoute)(nil), 0.0
+	for _, r := range d.routes {
+		if q := r.quality(now.UnixNano()); q > bestQ+0.001 {
+			best, bestQ = r, q
+		}
+	}
+	if best != nil && (d.route == nil || d.route.quality(now.UnixNano()) < bestQ-dgLead) {
+		d.route = best
+		addr := best.addr
+		d.peer.Store(&addr)
+	}
+	d.good.Store(d.route != nil && d.route.quality(now.UnixNano()) >= dgGood)
+	for _, r := range d.routes {
+		if now.Sub(r.resolved) > 30*time.Second {
+			if addr, err := net.ResolveUDPAddr("udp", r.name); err == nil {
+				ap := addr.AddrPort()
+				r.addr, r.resolved = netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port()), now
+			}
+		}
+	}
+	type try struct {
+		to   netip.AddrPort
+		body [9]byte
+	}
+	tries := make([]try, 0, len(d.routes))
+	for i, r := range d.routes {
+		if !r.addr.IsValid() {
+			continue
+		}
+		at := now.UnixNano() + int64(i) // no two alike, so an answer names its try
+		r.sent[r.n], r.back[r.n] = at, false
+		r.n = (r.n + 1) % len(r.sent)
+		t := try{to: r.addr}
+		binary.BigEndian.PutUint64(t.body[:], uint64(at))
+		if r == d.route {
+			t.body[8] = 1
+		}
+		tries = append(tries, t)
+	}
+	d.mu.Unlock()
+	for _, t := range tries {
+		_ = d.sendTo(t.to, dgHello, 0, 0, t.body[:])
+	}
+}
+
+// answered marks a try as delivered.
+func (d *datagrams) answered(at int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, r := range d.routes {
+		for i := range r.sent {
+			if r.sent[i] == at && at != 0 {
+				r.back[i] = true
+				return
+			}
+		}
+	}
+}
+
 func startDatagrams(ctx context.Context, s *secret, role string, d Datagram, onData func(uint32, uint16, []byte)) (*datagrams, error) {
-	if d.Dial == "" && d.Listen == "" {
+	ways := d.Dials
+	if d.Dial != "" {
+		ways = append(slices.Clone(ways), d.Dial)
+	}
+	if len(ways) == 0 && d.Listen == "" {
 		return nil, nil
 	}
-	dg := &datagrams{s: s, role: role, peerR: Entry, dials: d.Dial != "", opens: map[[8]byte]cipher.AEAD{}, onData: onData}
+	dg := &datagrams{s: s, role: role, peerR: Entry, dials: len(ways) > 0, opens: map[[8]byte]cipher.AEAD{}, onData: onData}
 	if role == Entry {
 		dg.peerR = Exit
 	}
@@ -85,29 +192,25 @@ func startDatagrams(ctx context.Context, s *secret, role string, d Datagram, onD
 	go func() { <-ctx.Done(); sock.Close() }()
 	go dg.read()
 	if dg.dials {
+		for _, w := range ways {
+			dg.routes = append(dg.routes, &dgRoute{name: w})
+		}
 		go func() {
-			hello := func() {
-				if addr, err := net.ResolveUDPAddr("udp", d.Dial); err == nil {
-					ap := addr.AddrPort()
-					ap = netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
-					dg.peer.Store(&ap)
-					dg.sendTime(dgHello, time.Now().UnixNano())
-				}
+			for i := 0; i < 15 && ctx.Err() == nil; i++ { // quickly at first
+				dg.probe()
+				time.Sleep(150 * time.Millisecond)
 			}
-			hello()
-			// Eager until the other end answers: it may still be starting.
-			for i := 0; i < 40 && !dg.alive() && ctx.Err() == nil; i++ {
-				time.Sleep(500 * time.Millisecond)
-				hello()
-			}
-			every(ctx, 5*time.Second, hello)
+			every(ctx, dgEvery, dg.probe)
 		}()
 	}
 	return dg, nil
 }
 
-// alive reports whether the other end was heard from lately over UDP.
+// alive reports whether packets get to the other end over UDP.
 func (d *datagrams) alive() bool {
+	if d != nil && d.dials && !d.good.Load() {
+		return false
+	}
 	return d != nil && time.Now().UnixNano()-d.heard.Load() < int64(dgPeerFresh)
 }
 
@@ -118,6 +221,10 @@ func (d *datagrams) send(kind byte, flow uint32, port uint16, payload []byte) er
 	if peer == nil {
 		return errors.New("the other end is not known yet")
 	}
+	return d.sendTo(*peer, kind, flow, port, payload)
+}
+
+func (d *datagrams) sendTo(peer netip.AddrPort, kind byte, flow uint32, port uint16, payload []byte) error {
 	if len(payload)+dgOverhead > dgMax {
 		return errors.New("datagram too large")
 	}
@@ -135,14 +242,8 @@ func (d *datagrams) send(kind byte, flow uint32, port uint16, payload []byte) er
 	var nonce [12]byte
 	binary.BigEndian.PutUint64(nonce[4:], n)
 	out := d.seal.Seal(inner[:0], nonce[:], inner, b[:dgPrefix])
-	_, err := d.sock.WriteToUDPAddrPort(b[:dgPrefix+len(out)], *peer)
+	_, err := d.sock.WriteToUDPAddrPort(b[:dgPrefix+len(out)], peer)
 	return err
-}
-
-func (d *datagrams) sendTime(kind byte, t int64) {
-	var b [8]byte
-	binary.BigEndian.PutUint64(b[:], uint64(t))
-	_ = d.send(kind, 0, 0, b[:])
 }
 
 func (d *datagrams) open(b []byte) ([]byte, bool) {
@@ -194,20 +295,21 @@ func (d *datagrams) read() {
 		payload := inner[dgInner:]
 		switch inner[0] {
 		case dgHello:
-			if d.dials || len(payload) != 8 {
+			if d.dials || len(payload) != 9 {
 				continue
 			}
-			sent := int64(binary.BigEndian.Uint64(payload))
-			if sent <= d.latest {
-				continue
-			}
-			d.latest = sent
 			from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
-			d.peer.Store(&from)
-			d.heard.Store(time.Now().UnixNano())
-			d.sendTime(dgHelloAck, sent)
+			_ = d.sendTo(from, dgHelloAck, 0, 0, payload[:8])
+			if sent := int64(binary.BigEndian.Uint64(payload)); payload[8] == 1 && sent > d.latest {
+				d.latest = sent
+				d.peer.Store(&from)
+				d.heard.Store(time.Now().UnixNano())
+			}
 		case dgHelloAck:
-			d.heard.Store(time.Now().UnixNano())
+			if d.dials && len(payload) == 8 {
+				d.answered(int64(binary.BigEndian.Uint64(payload)))
+				d.heard.Store(time.Now().UnixNano())
+			}
 		case dgData:
 			d.onData(binary.BigEndian.Uint32(inner[1:]), binary.BigEndian.Uint16(inner[5:]), payload)
 		}

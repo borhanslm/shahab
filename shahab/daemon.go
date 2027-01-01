@@ -101,7 +101,7 @@ func (d *Daemon) Reload(c *Config) error {
 	own := *c // the caller may go on changing its copy
 	c = &own
 	old := d.cfg.Load()
-	if old.Role != c.Role || old.Token != c.Token || old.Listen != c.Listen || old.Datagram != c.Datagram ||
+	if old.Role != c.Role || old.Token != c.Token || old.Listen != c.Listen || !reflect.DeepEqual(old.Datagram, c.Datagram) ||
 		old.MaxPool != c.MaxPool || !samePaths(old.Paths, c.Paths) {
 		return errors.New("this change needs a restart")
 	}
